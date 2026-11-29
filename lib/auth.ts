@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { getVercelOidcToken } from '@vercel/oidc';
 
-const SESSION_MAX_AGE_SECONDS = 8 * 60 * 60;
+const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const DEVELOPMENT_ALLOWED_HOSTS = ['localhost:*', '127.0.0.1:*'];
 
 function getAllowedHosts(): string[] {
@@ -40,11 +40,11 @@ export const auth = betterAuth({
   secret: requireEnvironmentVariable('BETTER_AUTH_SECRET'),
   session: {
     expiresIn: SESSION_MAX_AGE_SECONDS,
-    disableSessionRefresh: true,
+    disableSessionRefresh: false,
     cookieCache: {
       enabled: true,
       maxAge: SESSION_MAX_AGE_SECONDS,
-      refreshCache: false,
+      refreshCache: true,
       strategy: 'jwe',
     },
   },

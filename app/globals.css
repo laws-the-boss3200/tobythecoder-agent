@@ -35,24 +35,24 @@
 
 :root {
   color-scheme: dark;
-  --background: oklch(0.14 0.05 255);
-  --foreground: oklch(0.98 0.03 245);
-  --card: oklch(0.2 0.04 260);
+  --background: oklch(0.13 0.01 260);
+  --foreground: oklch(0.93 0.01 260);
+  --card: oklch(0.17 0.01 260);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.13 0.03 255);
+  --popover: oklch(0.15 0.01 260);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.75 0.18 234);
-  --primary-foreground: oklch(0.18 0.03 255);
-  --secondary: oklch(0.32 0.05 250);
-  --secondary-foreground: oklch(0.94 0.02 250);
-  --muted: oklch(0.22 0.04 245);
-  --muted-foreground: oklch(0.78 0.08 245);
-  --accent: oklch(0.58 0.12 215);
-  --accent-foreground: oklch(0.16 0.05 250);
-  --destructive: oklch(0.65 0.23 25);
-  --border: color-mix(in oklch, var(--foreground), transparent 82%);
-  --input: color-mix(in oklch, var(--foreground), transparent 78%);
-  --ring: oklch(0.74 0.17 234);
+  --primary: oklch(0.42 0.015 260);
+  --primary-foreground: oklch(0.95 0.01 260);
+  --secondary: oklch(0.25 0.012 260);
+  --secondary-foreground: oklch(0.90 0.01 260);
+  --muted: oklch(0.20 0.01 260);
+  --muted-foreground: oklch(0.62 0.012 260);
+  --accent: oklch(0.30 0.015 260);
+  --accent-foreground: oklch(0.92 0.01 260);
+  --destructive: oklch(0.55 0.18 25);
+  --border: color-mix(in oklch, var(--foreground), transparent 85%);
+  --input: color-mix(in oklch, var(--foreground), transparent 82%);
+  --ring: oklch(0.48 0.015 260);
   --radius: 0.9rem;
 }
 
@@ -70,8 +70,8 @@ html {
 body {
   min-height: 100%;
   margin: 0;
-  background: radial-gradient(circle at 20% 20%, #0f233f, transparent 55%),
-    radial-gradient(circle at 80% 0%, #1a2f5f, transparent 50%), #020617;
+  background: radial-gradient(circle at 20% 20%, #1c1e24, transparent 55%),
+    radial-gradient(circle at 80% 0%, #24272f, transparent 50%), #0c0d10;
   color: var(--foreground);
   font-family: var(--font-sans);
   overflow-x: hidden;
