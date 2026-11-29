@@ -11,7 +11,16 @@ import {
   type Activity,
 } from "eve/events";
 import { useEveAgent } from "eve/react";
-import { AlertCircleIcon, BrainIcon, PlusIcon, SquareIcon } from "lucide-react";
+import {
+  ActivityIcon,
+  AlertCircleIcon,
+  BrainIcon,
+  PlusIcon,
+  ShieldIcon,
+  SquareIcon,
+  ZapIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import {
   Conversation,
@@ -32,6 +41,7 @@ import { Button } from "@/components/ui/button";
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
 import { AgentMessage } from "./agent-message";
+import { ElectrifiedBackground } from "./electrified-background";
 import { WEB_CHAT_AGENT } from "@/app/eve-agent";
 
 const DEFAULT_AGENT_NAME = "tobythecoder";
@@ -156,7 +166,7 @@ export function AgentChat({
       <PromptInputTextarea
         disabled={isResuming}
         onChange={(event) => setHasInputText(event.currentTarget.value.trim().length > 0)}
-        placeholder="Send a message…"
+        placeholder="Route a command into the storm…"
       />
       <ComposerAction
         hasInputText={hasInputText}
@@ -168,68 +178,123 @@ export function AgentChat({
   );
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      {showConversationLayout ? (
-        <ChatHeader canStartNewChat={activeSessionId !== undefined} />
-      ) : null}
+    <main className="relative min-h-dvh overflow-hidden bg-transparent text-foreground">
+      <ElectrifiedBackground />
+      <div className="relative z-10 flex min-h-dvh flex-col">
+        {showConversationLayout ? (
+          <ChatHeader canStartNewChat={activeSessionId !== undefined} />
+        ) : null}
 
-      {showConversationLayout ? (
-        <Conversation
-          className="min-h-0 flex-1"
-          initial={sessionId === undefined ? undefined : false}
-          resize={activeSessionId === undefined ? "smooth" : "instant"}
-          scrollRestorationKey={
-            isEmpty || activeSessionId === undefined
-              ? undefined
-              : `eve:web-chat-scroll:${activeSessionId}`
-          }
+        {showConversationLayout ? (
+          <Conversation
+            className="min-h-0 flex-1"
+            initial={sessionId === undefined ? undefined : false}
+            resize={activeSessionId === undefined ? "smooth" : "instant"}
+            scrollRestorationKey={
+              isEmpty || activeSessionId === undefined
+                ? undefined
+                : `eve:web-chat-scroll:${activeSessionId}`
+            }
+          >
+            <ConversationTopFade className="top-16" />
+            <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-24 pb-48 sm:px-6">
+              {agent.messages.map((message) =>
+                showPendingThinking &&
+                isPendingAssistantShell &&
+                message.id === lastMessage.id ? null : (
+                  <AgentMessage
+                    canRespond={canRespond}
+                    key={message.id}
+                    message={message}
+                    questionsFor={questionsFor}
+                    view={agent.view}
+                    onAnswers={async (answers) => {
+                      setCancellationError(undefined);
+                      await agent.respond(answers).catch((cause: unknown) => {
+                        setCancellationError(
+                          cause instanceof Error ? cause.message : "Unable to submit the answer.",
+                        );
+                      });
+                    }}
+                  />
+                ),
+              )}
+              {showPendingThinking ? <PendingActivity activity={now} /> : null}
+              {errorMessage ? <ErrorMessage message={errorMessage} /> : null}
+            </ConversationContent>
+            <ConversationScrollButton />
+          </Conversation>
+        ) : null}
+
+        <div
+          className={cn(
+            "mx-auto w-full px-4 sm:px-6",
+            showConversationLayout
+              ? "fixed bottom-0 left-1/2 z-20 max-w-3xl -translate-x-1/2 pb-6"
+              : "flex max-w-4xl flex-1 flex-col items-center justify-center gap-10 pb-[12vh] pt-24",
+          )}
         >
-          <ConversationTopFade className="top-14" />
-          <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-20 pb-36 sm:px-6">
-            {agent.messages.map((message) =>
-              showPendingThinking &&
-              isPendingAssistantShell &&
-              message.id === lastMessage.id ? null : (
-                <AgentMessage
-                  canRespond={canRespond}
-                  key={message.id}
-                  message={message}
-                  questionsFor={questionsFor}
-                  view={agent.view}
-                  onAnswers={async (answers) => {
-                    setCancellationError(undefined);
-                    await agent.respond(answers).catch((cause: unknown) => {
-                      setCancellationError(
-                        cause instanceof Error ? cause.message : "Unable to submit the answer.",
-                      );
-                    });
-                  }}
-                />
-              ),
+          {showConversationLayout ? null : <RaidenHero agentName={AGENT_NAME} />}
+          <div
+            className={cn(
+              "w-full rounded-3xl border p-1 shadow-[0_0_60px_rgba(56,189,248,0.4)]",
+              showConversationLayout
+                ? "border-cyan-400/30 bg-[#040812cc] backdrop-blur-xl"
+                : "border-cyan-300/30 bg-[#050c19d9] backdrop-blur-2xl",
             )}
-            {showPendingThinking ? <PendingActivity activity={now} /> : null}
-            {errorMessage ? <ErrorMessage message={errorMessage} /> : null}
-          </ConversationContent>
-          <ConversationScrollButton />
-        </Conversation>
-      ) : null}
-
-      <div
-        className={cn(
-          "mx-auto w-full px-4 sm:px-6",
-          showConversationLayout
-            ? "fixed bottom-0 left-1/2 z-20 max-w-3xl -translate-x-1/2 bg-gradient-to-t from-background via-background to-transparent pt-4 pb-6"
-            : "flex max-w-xl flex-1 flex-col items-center justify-center gap-8 pb-[10vh]",
-        )}
-      >
-        {showConversationLayout ? null : (
-          <div className="flex flex-col items-center gap-3 text-center">
-            <h1 className="font-medium text-5xl tracking-tighter">{AGENT_NAME}</h1>
+          >
+            {composer}
           </div>
-        )}
-        <div className="w-full">{composer}</div>
+        </div>
       </div>
     </main>
+  );
+}
+
+function RaidenHero({ agentName }: { readonly agentName: string }) {
+  return (
+    <div className="flex flex-col items-center gap-6 text-center text-slate-100">
+      <span className="text-[11px] uppercase tracking-[0.65em] text-cyan-200/90">
+        Lord Raiden's verification storm
+      </span>
+      <div className="space-y-4">
+        <p className="text-4xl font-semibold tracking-tight text-white drop-shadow-[0_0_25px_rgba(14,165,233,0.65)] sm:text-5xl">
+          KnowledgeForge • {agentName}
+        </p>
+        <p className="text-base text-slate-200 sm:text-lg">
+          Mortal Kombat Outworld energy, but civilized: every claim electrified, every citation logged,
+          every hallucination incinerated. Step into the storm and make the forge work for you.
+        </p>
+      </div>
+      <div className="grid w-full gap-3 sm:grid-cols-3">
+        <HeroStat detail="facts actively under charge" icon={ZapIcon} label="Surge" value="40K+" />
+        <HeroStat detail="independent sources per verified claim" icon={ShieldIcon} label="Integrity" value="≥2" />
+        <HeroStat detail="regression tolerance before rollback" icon={ActivityIcon} label="Daily gate" value="0.03" />
+      </div>
+    </div>
+  );
+}
+
+function HeroStat({
+  icon: Icon,
+  label,
+  value,
+  detail,
+}: {
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly value: string;
+  readonly detail: string;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-1 rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-center shadow-[0_0_35px_rgba(14,165,233,0.35)]">
+      <span className="rounded-full bg-cyan-400/20 p-2 text-cyan-200">
+        <Icon className="size-4" />
+      </span>
+      <p className="text-2xl font-semibold text-white">{value}</p>
+      <p className="text-[10px] uppercase tracking-[0.5em] text-cyan-100/80">{label}</p>
+      <p className="text-sm text-slate-200/80">{detail}</p>
+    </div>
   );
 }
 
@@ -284,13 +349,15 @@ function ErrorMessage({ message }: { readonly message: string }) {
 
 function ChatHeader({ canStartNewChat }: { readonly canStartNewChat: boolean }) {
   return (
-    <header className="pointer-events-none fixed top-0 right-0 left-0 z-20 h-14">
-      <div className="relative mx-auto flex h-full w-full max-w-3xl items-center justify-center bg-background px-24">
-        <span className="truncate text-muted-foreground text-sm">{AGENT_NAME}</span>
+    <header className="pointer-events-none fixed top-0 right-0 left-0 z-30 h-16">
+      <div className="relative mx-auto flex h-full w-full max-w-4xl items-center justify-center border-b border-white/10 bg-[#030714cc] px-24 backdrop-blur-2xl">
+        <span className="truncate text-sm uppercase tracking-[0.4em] text-cyan-100/80">
+          {AGENT_NAME}
+        </span>
         {canStartNewChat ? (
           <Button
             aria-label="Start a new chat"
-            className="pointer-events-auto fixed top-3 right-6 pr-4"
+            className="pointer-events-auto fixed top-4 right-6 border border-white/20 bg-white/5 pr-4 text-white hover:bg-white/10"
             onClick={() => window.location.assign("/s")}
             size="sm"
             type="button"

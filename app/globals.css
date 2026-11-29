@@ -34,52 +34,28 @@
 }
 
 :root {
-  color-scheme: light;
-  /* Soft neutral page with white elevated surfaces so cards/composer pop. */
-  --background: oklch(0.971 0 0);
-  --foreground: oklch(0.16 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.16 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.16 0 0);
-  --primary: oklch(0.19 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.94 0 0);
-  --secondary-foreground: oklch(0.19 0 0);
-  --muted: oklch(0.94 0 0);
-  --muted-foreground: oklch(0.6 0 0);
-  --accent: oklch(0.94 0 0);
-  --accent-foreground: oklch(0.19 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.916 0 0);
-  --input: oklch(0.916 0 0);
-  --ring: oklch(0.708 0 0);
-  --radius: 0.625rem;
+  color-scheme: dark;
+  --background: oklch(0.14 0.05 255);
+  --foreground: oklch(0.98 0.03 245);
+  --card: oklch(0.2 0.04 260);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.13 0.03 255);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.75 0.18 234);
+  --primary-foreground: oklch(0.18 0.03 255);
+  --secondary: oklch(0.32 0.05 250);
+  --secondary-foreground: oklch(0.94 0.02 250);
+  --muted: oklch(0.22 0.04 245);
+  --muted-foreground: oklch(0.78 0.08 245);
+  --accent: oklch(0.58 0.12 215);
+  --accent-foreground: oklch(0.16 0.05 250);
+  --destructive: oklch(0.65 0.23 25);
+  --border: color-mix(in oklch, var(--foreground), transparent 82%);
+  --input: color-mix(in oklch, var(--foreground), transparent 78%);
+  --ring: oklch(0.74 0.17 234);
+  --radius: 0.9rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-  }
-}
 
 * {
   border-color: var(--border);
@@ -94,8 +70,11 @@ html {
 body {
   min-height: 100%;
   margin: 0;
-  background: var(--background);
+  background: radial-gradient(circle at 20% 20%, #0f233f, transparent 55%),
+    radial-gradient(circle at 80% 0%, #1a2f5f, transparent 50%), #020617;
+  color: var(--foreground);
   font-family: var(--font-sans);
+  overflow-x: hidden;
 }
 
 button,
@@ -190,4 +169,281 @@ textarea {
 @utility shimmer-none {
   --shimmer-image: none;
   --shimmer-text-fill: currentColor;
+}
+
+/* Electrified Outworld scene */
+.electric-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.electric-sky {
+  position: absolute;
+  inset: -10% -15% 15% -15%;
+  background: radial-gradient(circle at 50% 10%, rgba(56, 189, 248, 0.45), transparent 58%),
+    radial-gradient(circle at 20% 20%, rgba(14, 165, 233, 0.4), transparent 45%),
+    linear-gradient(180deg, #05071b 0%, #02030c 60%, #010205 100%);
+  filter: blur(8px);
+  animation: auroraShift 32s ease-in-out infinite alternate;
+  opacity: 0.95;
+}
+
+.electric-rings {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 15%, rgba(125, 211, 252, 0.3), transparent 50%);
+  mix-blend-mode: screen;
+  animation: ringPulse 18s ease-in-out infinite;
+}
+
+.electric-haze {
+  position: absolute;
+  inset: -5% 0 5% 0;
+  background: linear-gradient(120deg, rgba(59, 130, 246, 0.2), transparent 40%),
+    linear-gradient(-120deg, rgba(103, 232, 249, 0.15), transparent 50%);
+  mix-blend-mode: screen;
+  animation: hazeDrift 48s linear infinite;
+  opacity: 0.6;
+}
+
+.electric-ground {
+  position: absolute;
+  bottom: 0;
+  height: 55%;
+  width: 120%;
+  left: -10%;
+  background: radial-gradient(circle at 50% 0%, rgba(2, 6, 23, 0.8), rgba(0, 0, 0, 0.9) 55%),
+    linear-gradient(180deg, rgba(2, 6, 23, 0.8), rgba(0, 0, 0, 0.95));
+  mask-image: linear-gradient(transparent 0%, #000 40%, #000 100%);
+  animation: groundPulse 16s ease-in-out infinite;
+}
+
+.electric-ground::after {
+  content: "";
+  position: absolute;
+  inset: 20% 5% 25% 5%;
+  background: repeating-linear-gradient(
+    110deg,
+    transparent 0 180px,
+    rgba(56, 189, 248, 0.18) 180px 190px
+  );
+  mix-blend-mode: screen;
+  opacity: 0.35;
+  filter: blur(0.5px);
+  animation: crackPulse 6s linear infinite;
+}
+
+.electric-noise {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.02) 0 2px,
+      transparent 2px 4px
+    ),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.02) 0 2px, transparent 2px 4px);
+  opacity: 0.2;
+  mix-blend-mode: screen;
+  animation: noiseShift 5s steps(10) infinite;
+}
+
+.electric-ruins,
+.electric-forest {
+  position: absolute;
+  bottom: 12%;
+  width: 100%;
+  height: 55%;
+}
+
+.electric-forest {
+  bottom: 8%;
+  height: 45%;
+}
+
+.obsidian-spire {
+  position: absolute;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(12, 16, 31, 0.9), rgba(1, 2, 6, 0.95));
+  border-left: 1px solid rgba(147, 197, 253, 0.2);
+  border-right: 1px solid rgba(147, 197, 253, 0.2);
+  box-shadow: 0 0 30px rgba(14, 165, 233, 0.25);
+  animation: spireGlint 14s ease-in-out infinite;
+}
+
+.obsidian-tree {
+  position: absolute;
+  bottom: 0;
+  width: 6px;
+  background: linear-gradient(180deg, rgba(10, 13, 20, 0.8), rgba(1, 2, 6, 0.95));
+  box-shadow: 0 0 20px rgba(14, 165, 233, 0.18);
+  transform-origin: bottom;
+  animation: treeArc 10s ease-in-out infinite;
+}
+
+.obsidian-tree::after,
+.obsidian-spire::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.1), transparent);
+  filter: blur(3px);
+}
+
+.lightning-bolt {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  background: linear-gradient(
+    180deg,
+    rgba(125, 211, 252, 0) 0%,
+    rgba(56, 189, 248, 0.9) 35%,
+    rgba(14, 165, 233, 0.8) 55%,
+    rgba(56, 189, 248, 0.3) 100%
+  );
+  filter: drop-shadow(0 0 20px rgba(56, 189, 248, 0.8));
+  transform: skewX(-6deg);
+  animation: boltFlash 7s ease-in-out infinite;
+}
+
+.lightning-bolt::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  filter: blur(6px);
+  opacity: 0.7;
+}
+
+.ember {
+  position: absolute;
+  bottom: 10%;
+  width: 2px;
+  height: 40px;
+  background: linear-gradient(180deg, transparent, rgba(248, 250, 252, 0.5), #fde68a);
+  filter: drop-shadow(0 0 6px rgba(248, 250, 252, 0.65));
+  animation-name: emberRise;
+  animation-iteration-count: infinite;
+}
+
+@keyframes auroraShift {
+  0% {
+    transform: translateY(-2%) scale(1);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(3%) scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes hazeDrift {
+  0% {
+    transform: translateX(-10%) skewY(-2deg);
+  }
+  100% {
+    transform: translateX(10%) skewY(2deg);
+  }
+}
+
+@keyframes ringPulse {
+  0% {
+    opacity: 0.2;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0.5;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes groundPulse {
+  0% {
+    filter: brightness(0.85);
+  }
+  50% {
+    filter: brightness(1.1);
+  }
+  100% {
+    filter: brightness(0.9);
+  }
+}
+
+@keyframes crackPulse {
+  0% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0.2;
+  }
+}
+
+@keyframes spireGlint {
+  0% {
+    filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.2));
+  }
+  50% {
+    filter: drop-shadow(0 0 25px rgba(59, 130, 246, 0.45));
+  }
+  100% {
+    filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.2));
+  }
+}
+
+@keyframes treeArc {
+  0% {
+    transform: rotate(-1deg);
+  }
+  50% {
+    transform: rotate(1.5deg);
+  }
+  100% {
+    transform: rotate(-1deg);
+  }
+}
+
+@keyframes boltFlash {
+  0%,
+  70% {
+    opacity: 0;
+  }
+  74% {
+    opacity: 1;
+    transform: skewX(-6deg) scaleY(1.1);
+  }
+  76% {
+    opacity: 0.2;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes emberRise {
+  0% {
+    transform: translateY(0) scale(0.8);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-240px) scale(1.2);
+    opacity: 0;
+  }
+}
+
+@keyframes noiseShift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-5%, -10%, 0);
+  }
 }

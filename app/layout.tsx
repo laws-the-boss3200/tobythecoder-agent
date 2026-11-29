@@ -20,8 +20,8 @@ const mono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "tobythecoder",
-  description: "A Next.js starter for eve agents with AI Elements.",
+  title: "KnowledgeForge // Tobythecoder",
+  description: "Raiden-grade verification ops for 3twoconnect.space",
 };
 
 // The page and Eve routes validate the generated app's Better Auth session.
