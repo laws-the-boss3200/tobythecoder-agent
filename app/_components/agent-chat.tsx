@@ -42,21 +42,37 @@ import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
 import { AgentMessage } from "./agent-message";
 import { ElectrifiedBackground } from "./electrified-background";
+import { RecentSessions } from "./recent-sessions";
 import { WEB_CHAT_AGENT } from "@/app/eve-agent";
 
 const DEFAULT_AGENT_NAME = "tobythecoder";
+const DEFAULT_CHAT_TITLE = "New chat";
 const AGENT_NAME = WEB_CHAT_AGENT ?? DEFAULT_AGENT_NAME;
 
 export function AgentChat({
+  chatHistoryEnabled,
   sessionId,
   sessionless = false,
 }: {
+  readonly chatHistoryEnabled: boolean;
   readonly sessionId?: string;
   readonly sessionless?: boolean;
 }) {
   const [cancellationError, setCancellationError] = useState<string>();
   const [hasInputText, setHasInputText] = useState(false);
   const hasSubmittedMessage = useRef(false);
+  const pendingSessionTitle = useRef<string | undefined>(undefined);
+  const recordedSessionIds = useRef(new Set<string>());
+  const recordSession = (nextSessionId: string, title: string) => {
+    if (!chatHistoryEnabled || recordedSessionIds.current.has(nextSessionId)) return;
+    recordedSessionIds.current.add(nextSessionId);
+    // Chat history is a nice-to-have: a failed save never blocks the conversation.
+    void fetch("/api/chat-sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sessionId: nextSessionId, title }),
+    }).catch(() => undefined);
+  };
   const replaceSessionRoute = (nextSessionId: string) => {
     if (sessionId !== undefined) return;
     // Framework routers (Next.js, TanStack Router) patch window.history; navigating
@@ -80,9 +96,9 @@ export function AgentChat({
           },
     resume: sessionId !== undefined,
     onSessionChange(session) {
-      if (hasSubmittedMessage.current && session !== undefined) {
-        replaceSessionRoute(session.sessionId);
-      }
+      if (!hasSubmittedMessage.current || session === undefined) return;
+      replaceSessionRoute(session.sessionId);
+      recordSession(session.sessionId, pendingSessionTitle.current ?? DEFAULT_CHAT_TITLE);
     },
   });
 
@@ -136,8 +152,13 @@ export function AgentChat({
 
     setHasInputText(false);
     setCancellationError(undefined);
+    pendingSessionTitle.current = text.slice(0, 120) || DEFAULT_CHAT_TITLE;
     hasSubmittedMessage.current = true;
-    if (agent.session !== undefined) replaceSessionRoute(agent.session.sessionId);
+    if (agent.session !== undefined) {
+      replaceSessionRoute(agent.session.sessionId);
+      // A session prewarmed while typing exists before its first message is admitted.
+      recordSession(agent.session.sessionId, pendingSessionTitle.current);
+    }
     const options = turnOpen ? { turnPolicy: "steer" as const } : undefined;
 
     if (message.files.length === 0) {
@@ -198,6 +219,9 @@ export function AgentChat({
           >
             <ConversationTopFade className="top-16" />
             <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-24 pb-48 sm:px-6">
+              {chatHistoryEnabled && sessionless && isEmpty && !isResuming ? (
+                <RecentSessions />
+              ) : null}
               {agent.messages.map((message) =>
                 showPendingThinking &&
                 isPendingAssistantShell &&
