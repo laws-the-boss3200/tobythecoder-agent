@@ -41,7 +41,8 @@
   --card-foreground: var(--foreground);
   --popover: oklch(0.15 0.01 260);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.62 0.17 248);
+  /* Electric blue, darkened until white label text clears WCAG AA (4.82:1). */
+  --primary: oklch(0.54 0.17 248);
   --primary-foreground: oklch(0.99 0.005 240);
   --secondary: oklch(0.25 0.012 260);
   --secondary-foreground: oklch(0.90 0.01 260);
