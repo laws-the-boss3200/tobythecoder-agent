@@ -22,12 +22,57 @@ const SPIRES: Array<{ left: string; height: number; width: number; delay: string
   { left: "86%", height: 250, width: 26, delay: "-1s" },
 ];
 
-const BOLTS: Array<{ left: string; height: string; delay: string }> = [
-  { left: "18%", height: "65%", delay: "-1s" },
-  { left: "37%", height: "90%", delay: "-3s" },
-  { left: "55%", height: "75%", delay: "-2s" },
-  { left: "72%", height: "80%", delay: "-4s" },
-  { left: "84%", height: "70%", delay: "-2.5s" },
+// Jagged strikes drawn in a 60x240 box; each flashes on its own rhythm so the
+// sky never looks like it is blinking in lockstep.
+const BOLTS: Array<{
+  left: string;
+  height: number;
+  delay: string;
+  duration: string;
+  path: string;
+}> = [
+  {
+    left: "12%",
+    height: 380,
+    delay: "0s",
+    duration: "6.4s",
+    path: "M30 0 L20 52 L34 60 L18 118 L32 128 L14 190 L28 200 L12 240",
+  },
+  {
+    left: "24%",
+    height: 300,
+    delay: "-2.1s",
+    duration: "7.8s",
+    path: "M30 0 L36 44 L22 52 L34 96 L20 108 L30 152 L18 164 L28 200",
+  },
+  {
+    left: "43%",
+    height: 440,
+    delay: "-4.6s",
+    duration: "8.6s",
+    path: "M30 0 L18 40 L32 48 L16 92 L30 100 L12 148 L26 158 L10 210 L22 222 L8 240",
+  },
+  {
+    left: "58%",
+    height: 340,
+    delay: "-1.2s",
+    duration: "6.9s",
+    path: "M30 0 L24 38 L38 46 L22 86 L36 96 L20 140 L34 150 L18 200",
+  },
+  {
+    left: "71%",
+    height: 400,
+    delay: "-5.3s",
+    duration: "9.1s",
+    path: "M30 0 L40 46 L26 54 L38 102 L24 112 L36 164 L22 176 L30 240",
+  },
+  {
+    left: "86%",
+    height: 320,
+    delay: "-3.3s",
+    duration: "7.3s",
+    path: "M30 0 L16 44 L30 52 L18 100 L32 110 L20 160 L32 170 L22 210",
+  },
 ];
 
 const EMBERS: Array<{ left: string; delay: string; duration: string }> = [
@@ -80,16 +125,23 @@ export function ElectrifiedBackground() {
           />
         ))}
       </div>
-      {BOLTS.map((bolt, index) => (
-        <span
-          key={`bolt-${index}`}
+      <div className="electric-flash" />
+      {BOLTS.map((bolt) => (
+        <svg
+          aria-hidden="true"
           className="lightning-bolt"
+          key={`bolt-${bolt.left}`}
+          preserveAspectRatio="none"
           style={{
-            left: bolt.left,
-            height: bolt.height,
             animationDelay: bolt.delay,
+            animationDuration: bolt.duration,
+            height: `${bolt.height}px`,
+            left: bolt.left,
           }}
-        />
+          viewBox="0 0 60 240"
+        >
+          <path d={bolt.path} />
+        </svg>
       ))}
       {EMBERS.map((ember, index) => (
         <span

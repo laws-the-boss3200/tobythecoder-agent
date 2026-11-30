@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { authClient } from "@/lib/auth-client";
+import { ElectrifiedBackground } from "./electrified-background";
 
 const AGENT_NAME = "tobythecoder";
 
@@ -36,16 +37,20 @@ export function SignIn() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-background px-8 text-foreground">
-      <div className="flex w-full max-w-[22rem] flex-col gap-5">
+    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden px-8 text-foreground">
+      <ElectrifiedBackground />
+      <div className="relative z-10 flex w-full max-w-[24rem] flex-col gap-5 rounded-2xl border border-sky-300/20 bg-sky-950/20 p-7 shadow-[0_0_70px_-18px_rgba(56,189,248,0.55)] backdrop-blur-md">
         <div className="text-foreground opacity-[0.08] dark:opacity-[0.12]">
           <EveWordmark className="h-auto w-[4.875rem]" />
         </div>
         <section aria-label="Sign in" className="flex flex-col gap-2">
           <h1 className="max-w-full break-words font-medium text-sm leading-6">{AGENT_NAME}</h1>
           <p className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm leading-6">
-            <span className="inline-flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+            <span className="inline-flex items-center gap-2 text-sky-300">
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-current shadow-[0_0_10px_2px_currentColor]"
+              />
               Ready
             </span>
             <span aria-hidden="true" className="text-border">
