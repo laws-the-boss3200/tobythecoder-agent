@@ -20,8 +20,9 @@ const mono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "KnowledgeForge // Tobythecoder",
-  description: "Raiden-grade verification ops for 3twoconnect.space",
+  title: { default: "Tobythecoder", template: "%s — Tobythecoder" },
+  description:
+    "Tobythecoder turns your sources into cited, verified answers — every claim checked against independent sources.",
 };
 
 // The page and Eve routes validate the generated app's Better Auth session.

@@ -258,7 +258,7 @@ export function AgentChat({
               : "flex max-w-4xl flex-1 flex-col items-center justify-center gap-10 pb-[12vh] pt-24",
           )}
         >
-          {showConversationLayout ? null : <RaidenHero agentName={AGENT_NAME} />}
+          {showConversationLayout ? null : <RaidenHero />}
           <div
             className={cn(
               "w-full rounded-3xl border p-1 shadow-[0_0_60px_rgba(56,189,248,0.4)]",
@@ -275,7 +275,7 @@ export function AgentChat({
   );
 }
 
-function RaidenHero({ agentName }: { readonly agentName: string }) {
+function RaidenHero() {
   return (
     <div className="flex flex-col items-center gap-6 text-center text-slate-100">
       <span className="text-[11px] uppercase tracking-[0.65em] text-cyan-200/90">
@@ -283,7 +283,7 @@ function RaidenHero({ agentName }: { readonly agentName: string }) {
       </span>
       <div className="space-y-4">
         <p className="text-4xl font-semibold tracking-tight text-white drop-shadow-[0_0_25px_rgba(14,165,233,0.65)] sm:text-5xl">
-          KnowledgeForge • {agentName}
+          Tobythecoder
         </p>
         <p className="text-base text-slate-200 sm:text-lg">
           Mortal Kombat Outworld energy, but civilized: every claim electrified, every citation logged,

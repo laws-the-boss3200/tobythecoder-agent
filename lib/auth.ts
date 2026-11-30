@@ -32,6 +32,13 @@ if (authMethod !== 'oidc_token' && authMethod !== 'client_secret_post') {
   throw new Error('Unsupported VERCEL_APP_AUTH_METHOD');
 }
 
+// Google sign-in is optional: it switches on once both credentials are set, so a
+// deployment never shows a button that cannot complete.
+const googleClientId = process.env.GOOGLE_CLIENT_ID;
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+
+export const isGoogleAuthEnabled = Boolean(googleClientId && googleClientSecret);
+
 export const auth = betterAuth({
   baseURL: {
     allowedHosts: getAllowedHosts(),
@@ -70,5 +77,8 @@ export const auth = betterAuth({
           }),
       scope: ['openid', 'email', 'profile'],
     },
+    ...(googleClientId && googleClientSecret
+      ? { google: { clientId: googleClientId, clientSecret: googleClientSecret } }
+      : {}),
   },
 });
