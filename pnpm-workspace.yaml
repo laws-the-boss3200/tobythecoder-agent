@@ -3,3 +3,4 @@ minimumReleaseAgeStrict: true
 allowBuilds:
   esbuild: true
   sharp: false
+  workerd: true
