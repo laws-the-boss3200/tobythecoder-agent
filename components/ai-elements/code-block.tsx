@@ -9,7 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, TriangleAlert } from "lucide-react";
 import type { ComponentProps, CSSProperties, HTMLAttributes } from "react";
 import {
   createContext,
@@ -36,25 +36,37 @@ const codeLanguages: Record<string, LanguageLoader> = {
   cpp: () => import("shiki/langs/cpp.mjs"),
   csharp: () => import("shiki/langs/csharp.mjs"),
   css: () => import("shiki/langs/css.mjs"),
+  dart: () => import("shiki/langs/dart.mjs"),
   diff: () => import("shiki/langs/diff.mjs"),
   dockerfile: () => import("shiki/langs/dockerfile.mjs"),
   go: () => import("shiki/langs/go.mjs"),
   graphql: () => import("shiki/langs/graphql.mjs"),
+  hcl: () => import("shiki/langs/hcl.mjs"),
   html: () => import("shiki/langs/html.mjs"),
+  ini: () => import("shiki/langs/ini.mjs"),
   java: () => import("shiki/langs/java.mjs"),
   javascript: () => import("shiki/langs/javascript.mjs"),
   json: () => import("shiki/langs/json.mjs"),
   jsx: () => import("shiki/langs/jsx.mjs"),
+  kotlin: () => import("shiki/langs/kotlin.mjs"),
+  lua: () => import("shiki/langs/lua.mjs"),
+  makefile: () => import("shiki/langs/makefile.mjs"),
   markdown: () => import("shiki/langs/markdown.mjs"),
   php: () => import("shiki/langs/php.mjs"),
+  powershell: () => import("shiki/langs/powershell.mjs"),
+  proto: () => import("shiki/langs/proto.mjs"),
   python: () => import("shiki/langs/python.mjs"),
+  r: () => import("shiki/langs/r.mjs"),
   ruby: () => import("shiki/langs/ruby.mjs"),
   rust: () => import("shiki/langs/rust.mjs"),
+  scala: () => import("shiki/langs/scala.mjs"),
   sql: () => import("shiki/langs/sql.mjs"),
+  svelte: () => import("shiki/langs/svelte.mjs"),
   swift: () => import("shiki/langs/swift.mjs"),
   toml: () => import("shiki/langs/toml.mjs"),
   tsx: () => import("shiki/langs/tsx.mjs"),
   typescript: () => import("shiki/langs/typescript.mjs"),
+  vue: () => import("shiki/langs/vue.mjs"),
   xml: () => import("shiki/langs/xml.mjs"),
   yaml: () => import("shiki/langs/yaml.mjs"),
 };
@@ -68,12 +80,22 @@ const languageAliases: Record<string, string> = {
   gql: "graphql",
   htm: "html",
   js: "javascript",
+  kt: "kotlin",
+  kts: "kotlin",
+  make: "makefile",
   md: "markdown",
+  mf: "makefile",
+  pb: "proto",
+  protobuf: "proto",
+  ps1: "powershell",
+  pwsh: "powershell",
   py: "python",
   rb: "ruby",
   rs: "rust",
   sh: "bash",
   shell: "bash",
+  tf: "hcl",
+  terraform: "hcl",
   ts: "typescript",
   yml: "yaml",
   zsh: "bash",
@@ -181,11 +203,18 @@ const CodeBlockContext = createContext<CodeBlockContextType>({
 let highlighterPromise: Promise<HighlighterCore> | null = null;
 
 const getHighlighter = (): Promise<HighlighterCore> => {
-  highlighterPromise ??= createHighlighterCore({
-    engine: createJavaScriptRegexEngine({ forgiving: true }),
-    langs: [],
-    themes: [import("shiki/themes/github-light.mjs"), import("shiki/themes/github-dark.mjs")],
-  });
+  if (!highlighterPromise) {
+    highlighterPromise = createHighlighterCore({
+      engine: createJavaScriptRegexEngine({ forgiving: true }),
+      langs: [],
+      themes: [import("shiki/themes/github-light.mjs"), import("shiki/themes/github-dark.mjs")],
+    }).catch((error: unknown) => {
+      // Never memoize a rejected highlighter: a later block (or a retry) must be
+      // able to start over instead of inheriting this failure forever.
+      highlighterPromise = null;
+      throw error;
+    });
+  }
   return highlighterPromise;
 };
 
@@ -194,11 +223,35 @@ const resolveLanguage = (language: string) => {
   return resolved in codeLanguages ? resolved : undefined;
 };
 
+// Fences that ask for plain text on purpose: no grammar, and no warning either.
+const plainLanguages = new Set(["", "text", "plain", "plaintext", "txt"]);
+
 // Token cache
 const tokensCache = new Map<string, TokenizedCode>();
 
+export interface HighlightFallback {
+  language: string;
+  reason: "unsupported-language" | "load-error";
+}
+
+interface HighlightCallbacks {
+  onHighlight: (result: TokenizedCode) => void;
+  onFallback: (fallback: HighlightFallback) => void;
+}
+
 // Subscribers for async token updates
-const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
+const subscribers = new Map<string, Set<HighlightCallbacks>>();
+
+const notifySubscribers = (key: string, notify: (callbacks: HighlightCallbacks) => void) => {
+  const waiting = subscribers.get(key);
+  if (!waiting) {
+    return;
+  }
+  for (const callbacks of waiting) {
+    notify(callbacks);
+  }
+  subscribers.delete(key);
+};
 
 const getTokensCacheKey = (code: string, language: BundledLanguage) => {
   const start = code.slice(0, 100);
@@ -222,12 +275,11 @@ const createRawTokens = (code: string): TokenizedCode => ({
   ),
 });
 
-// Synchronous highlight with callback for async results
+// Synchronous highlight with callbacks for async results
 export const highlightCode = (
   code: string,
   language: BundledLanguage,
-  // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-callbacks)
-  callback?: (result: TokenizedCode) => void,
+  callbacks?: HighlightCallbacks,
 ): TokenizedCode | null => {
   const tokensCacheKey = getTokensCacheKey(code, language);
 
@@ -237,25 +289,37 @@ export const highlightCode = (
     return cached;
   }
 
+  const requested = language.trim().toLowerCase();
+  if (plainLanguages.has(requested)) {
+    // The fence asked for plain text, so there is nothing to load or announce.
+    return null;
+  }
+
+  const lang = resolveLanguage(requested);
+  if (!lang) {
+    // Without a grammar shiki would render the code as plain text anyway; say so
+    // instead of letting the block silently lose its colours.
+    callbacks?.onFallback({ language, reason: "unsupported-language" });
+    return null;
+  }
+
   // Subscribe callback if provided
-  if (callback) {
-    if (!subscribers.has(tokensCacheKey)) {
-      subscribers.set(tokensCacheKey, new Set());
-    }
-    subscribers.get(tokensCacheKey)?.add(callback);
+  if (callbacks) {
+    const waiting = subscribers.get(tokensCacheKey) ?? new Set<HighlightCallbacks>();
+    waiting.add(callbacks);
+    subscribers.set(tokensCacheKey, waiting);
   }
 
   // Start highlighting in background - fire-and-forget async pattern
   getHighlighter()
     // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then)
     .then(async (highlighter) => {
-      const lang = resolveLanguage(language);
-      if (lang && !highlighter.getLoadedLanguages().includes(lang)) {
+      if (!highlighter.getLoadedLanguages().includes(lang)) {
         await highlighter.loadLanguage(codeLanguages[lang]);
       }
 
       const result = highlighter.codeToTokens(code, {
-        lang: lang ?? "text",
+        lang,
         themes: {
           dark: "github-dark",
           light: "github-light",
@@ -271,19 +335,21 @@ export const highlightCode = (
       // Cache the result
       tokensCache.set(tokensCacheKey, tokenized);
 
-      // Notify all subscribers
-      const subs = subscribers.get(tokensCacheKey);
-      if (subs) {
-        for (const sub of subs) {
-          sub(tokenized);
-        }
-        subscribers.delete(tokensCacheKey);
-      }
+      notifySubscribers(tokensCacheKey, (sub) => {
+        sub.onHighlight(tokenized);
+      });
     })
     // oxlint-disable-next-line eslint-plugin-promise(prefer-await-to-then), eslint-plugin-promise(prefer-await-to-callbacks)
-    .catch((error) => {
-      console.error("Failed to highlight code:", error);
-      subscribers.delete(tokensCacheKey);
+    .catch((error: unknown) => {
+      console.error(
+        `[code-block] Could not load the "${language}" grammar; showing plain text.`,
+        error,
+      );
+      // Let a retry rebuild the highlighter rather than reusing a dead instance.
+      highlighterPromise = null;
+      notifySubscribers(tokensCacheKey, (sub) => {
+        sub.onFallback({ language, reason: "load-error" });
+      });
     });
 
   return null;
@@ -425,34 +491,72 @@ export const CodeBlockContent = ({
 
   // Async highlighting result (populated after shiki loads)
   const [asyncTokens, setAsyncTokens] = useState<TokenizedCode | null>(null);
+  const [fallback, setFallback] = useState<HighlightFallback | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const asyncKeyRef = useRef({ code, language });
 
   // Invalidate stale async tokens synchronously during render
   if (asyncKeyRef.current.code !== code || asyncKeyRef.current.language !== language) {
     asyncKeyRef.current = { code, language };
     setAsyncTokens(null);
+    setFallback(null);
   }
 
   useEffect(() => {
     let cancelled = false;
+    setFallback(null);
 
-    highlightCode(code, language, (result) => {
-      if (!cancelled) {
-        setAsyncTokens(result);
-      }
+    highlightCode(code, language, {
+      onHighlight: (result) => {
+        if (!cancelled) {
+          setAsyncTokens(result);
+        }
+      },
+      onFallback: (info) => {
+        if (!cancelled) {
+          setFallback(info);
+        }
+      },
     });
 
     return () => {
       cancelled = true;
     };
-  }, [code, language]);
+  }, [code, language, attempt]);
 
   const tokenized = asyncTokens ?? syncTokens;
 
   return (
-    <div className="relative overflow-auto">
-      <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
-    </div>
+    <>
+      <div className="relative overflow-auto">
+        <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
+      </div>
+      {fallback ? (
+        <div
+          className="flex items-center gap-2 border-t bg-muted/60 px-3 py-1.5 text-[11px] text-muted-foreground"
+          role="status"
+        >
+          <TriangleAlert aria-hidden className="size-3 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span className="flex-1">
+            {fallback.reason === "unsupported-language"
+              ? `No syntax highlighting for "${fallback.language}" — showing plain text.`
+              : `Could not load syntax highlighting for "${fallback.language}" — showing plain text.`}
+          </span>
+          {fallback.reason === "load-error" ? (
+            <Button
+              className="h-6 shrink-0 px-2 text-[11px]"
+              onClick={() => {
+                setAttempt((count) => count + 1);
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              Retry
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 };
 
