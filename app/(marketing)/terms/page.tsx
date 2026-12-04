@@ -44,9 +44,9 @@ export default function TermsPage() {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Your account</h2>
           <p>
-            Sign-in runs through Vercel or Google. Keep that account secure, because anyone who can use
-            it can use this service as you. You are responsible for activity under your account. Tell us
-            promptly if you think it has been compromised.
+            Sign-in runs through Vercel. Keep that account secure, because anyone who can use it can use
+            this service as you. You are responsible for activity under your account. Tell us promptly
+            if you think it has been compromised.
           </p>
         </section>
 

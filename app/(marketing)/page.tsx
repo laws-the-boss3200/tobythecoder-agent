@@ -60,11 +60,11 @@ export default function LandingPage() {
       </section>
 
       <section
-        aria-labelledby="how-it-works"
+        aria-labelledby="how-it-works-title"
         className="mx-auto w-full max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24"
         id="how-it-works"
       >
-        <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="how-it-works">
+        <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="how-it-works-title">
           How it works
         </h2>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">

@@ -29,6 +29,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { readonly children: ReactNode }) {
   return (
     <html className={cn(sans.variable, mono.variable)} lang="en">
+      <head>
+        <link rel="manifest" href="/manifest.json" />
+        <meta name="theme-color" content="#0B0D17" />
+      </head>
       <body>
         <TooltipProvider>{children}</TooltipProvider>
       </body>

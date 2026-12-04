@@ -9,7 +9,7 @@ import { auth, isGoogleAuthEnabled } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to Tobythecoder with Vercel or Google.",
+  description: "Sign in to Tobythecoder with Vercel.",
 };
 
 export default async function LoginPage() {
@@ -31,8 +31,8 @@ export default async function LoginPage() {
               </Link>
               <h1 className="text-2xl font-semibold tracking-tight text-white">Sign in</h1>
               <p className="text-sm leading-6 text-slate-300">
-                Your account keeps your sessions together. Pick a provider — no extra password to
-                remember.
+                Your account keeps your sessions together. Sign in with Vercel — no extra password
+                to remember.
               </p>
             </div>
             <SignInOptions googleEnabled={isGoogleAuthEnabled} />

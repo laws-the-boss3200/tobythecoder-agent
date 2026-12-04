@@ -32,8 +32,8 @@ export default function PrivacyPage() {
           <ul className="flex list-disc flex-col gap-2 pl-5 marker:text-cyan-300/70">
             <li>
               <span className="text-slate-100">Account details from your sign-in provider.</span> When
-              you sign in with Vercel or Google, that provider tells us your name, email address and
-              avatar URL. We never see your password, and we do not ask for anything else.
+              you sign in with Vercel, it tells us your name, email address and avatar URL. We never
+              see your password, and we do not ask for anything else.
             </li>
             <li>
               <span className="text-slate-100">Your messages and the agent&apos;s replies.</span> The
@@ -69,11 +69,10 @@ export default function PrivacyPage() {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Who else sees it</h2>
           <p>
-            The service runs on Vercel, which hosts the site and handles the Vercel sign-in flow. If you
-            choose Google sign-in, Google handles that sign-in. Your messages are sent to the AI model
-            providers that run the agent in order to generate a reply. Each of those providers processes
-            data under its own terms. We do not share your data with anyone else unless the law requires
-            it.
+            The service runs on Vercel, which hosts the site and handles the sign-in flow. Your
+            messages are sent to the AI model providers that run the agent in order to generate a reply.
+            Each of those providers processes data under its own terms. We do not share your data with
+            anyone else unless the law requires it.
           </p>
         </section>
 
