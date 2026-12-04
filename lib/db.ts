@@ -17,13 +17,34 @@ const globalForDb = globalThis as typeof globalThis & {
   knowledgeForgePool?: Pool;
 };
 
+function sslOptions(connectionString: string): { ssl?: { rejectUnauthorized: boolean } } {
+  try {
+    const { hostname } = new URL(connectionString);
+    const isSupabase =
+      hostname.endsWith(".supabase.co") ||
+      hostname.endsWith(".supabase.com") ||
+      hostname.endsWith("pooler.supabase.com");
+    // Supabase refuses plaintext connections; ask for TLS when the URL does not.
+    return isSupabase && !connectionString.includes("sslmode=")
+      ? { ssl: { rejectUnauthorized: false } }
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 function getPool(): Pool {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error("DATABASE_URL is not configured");
   }
 
-  globalForDb.knowledgeForgePool ??= new Pool({ connectionString, max: 5 });
+  globalForDb.knowledgeForgePool ??= new Pool({
+    connectionString,
+    connectionTimeoutMillis: 10_000,
+    max: 5,
+    ...sslOptions(connectionString),
+  });
   return globalForDb.knowledgeForgePool;
 }
 
@@ -70,10 +91,92 @@ export function isDatabaseEnabled(): boolean {
   return Boolean(process.env.DATABASE_URL);
 }
 
+// The task schema, in the same shape as db/migrations/002_coder_tasks.sql. It is
+// applied on first use so a deploy can succeed before anyone has run a migration,
+// and it is skipped once the tables exist.
+const SCHEMA_SQL = `
+create table if not exists tasks (
+  id text primary key,
+  session_id text,
+  user_email text not null,
+  mode text not null check (mode in ('build', 'repo')),
+  prompt text not null,
+  status text not null default 'running'
+    check (status in ('running', 'verified', 'needs_attention', 'cancelled')),
+  summary text,
+  preview_url text,
+  pr_url text,
+  branch text,
+  retry_count integer not null default 0,
+  cost_cents integer not null default 0,
+  started_at timestamptz not null default now(),
+  finished_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists tasks_user_created_idx on tasks (user_email, created_at desc);
+create table if not exists task_events (
+  task_id text not null references tasks (id) on delete cascade,
+  sequence integer not null,
+  type text not null,
+  message text not null,
+  payload jsonb,
+  created_at timestamptz not null default now(),
+  primary key (task_id, sequence)
+);
+create table if not exists test_runs (
+  id text primary key,
+  task_id text not null references tasks (id) on delete cascade,
+  loop integer not null check (loop between 1 and 8),
+  passed integer not null default 0 check (passed >= 0),
+  failed integer not null default 0 check (failed >= 0),
+  error_summary text,
+  created_at timestamptz not null default now()
+);
+create index if not exists test_runs_task_loop_idx on test_runs (task_id, loop);
+create table if not exists receipts (
+  task_id text primary key references tasks (id) on delete cascade,
+  share_token text not null unique,
+  verified boolean not null,
+  summary text not null,
+  screenshots jsonb not null default '[]'::jsonb,
+  duration_seconds integer,
+  created_at timestamptz not null default now()
+);
+alter table tasks enable row level security;
+alter table task_events enable row level security;
+alter table test_runs enable row level security;
+alter table receipts enable row level security;
+`;
+
+let schemaReady: Promise<void> | undefined;
+
+/** Applies the task schema once per process, and only when the tables are missing. */
+export function ensureSchema(): Promise<void> {
+  schemaReady ??= (async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ ready: boolean }>(
+      `select (to_regclass('public.tasks') is not null
+           and to_regclass('public.task_events') is not null
+           and to_regclass('public.test_runs') is not null
+           and to_regclass('public.receipts') is not null) as ready`,
+    );
+    if (rows[0]?.ready === true) return;
+    await pool.query(SCHEMA_SQL);
+  })().catch((cause: unknown) => {
+    // A failed attempt must not poison the process: the next request tries again.
+    schemaReady = undefined;
+    throw cause;
+  });
+
+  return schemaReady;
+}
+
 /** Creates a finished task, its ordered events, its test run and its receipt in one transaction. */
 export async function createReceipt(
   input: NewReceipt,
 ): Promise<{ readonly shareToken: string; readonly taskId: string }> {
+  await ensureSchema();
   if (input.verified && input.failed > 0) {
     throw new Error("A verified receipt cannot have failing tests");
   }
@@ -137,6 +240,7 @@ export async function createReceipt(
 
 /** Reads one shared receipt by its token. Anything else about the task stays private. */
 export async function getReceiptByToken(token: string): Promise<Receipt | null> {
+  await ensureSchema();
   const { rows } = await getPool().query<{
     duration_seconds: number | null;
     failed: number;
@@ -193,18 +297,19 @@ export async function getReceiptByToken(token: string): Promise<Receipt | null> 
 /** Health probe for the status page: can the server reach the database, and is the schema there? */
 export async function checkDatabase(): Promise<{
   readonly database: "connected" | "unreachable";
+  readonly error?: string;
   readonly schema: "missing" | "ready";
 }> {
+  if (!isDatabaseEnabled()) {
+    return { database: "unreachable", error: "DATABASE_URL is not set", schema: "missing" };
+  }
+
   try {
-    const { rows } = await getPool().query<{ has_receipts: boolean; has_tasks: boolean }>(
-      `select to_regclass('public.tasks') is not null as has_tasks,
-              to_regclass('public.receipts') is not null as has_receipts`,
-    );
-    const row = rows[0];
-    const ready = row?.has_tasks === true && row.has_receipts === true;
-    return { database: "connected", schema: ready ? "ready" : "missing" };
-  } catch {
-    return { database: "unreachable", schema: "missing" };
+    await ensureSchema();
+    return { database: "connected", schema: "ready" };
+  } catch (cause) {
+    const code = (cause as { code?: string } | undefined)?.code;
+    return { database: "unreachable", error: code ?? "unknown_error", schema: "missing" };
   }
 }
 

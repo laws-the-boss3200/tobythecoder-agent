@@ -49,7 +49,28 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
     );
   }
 
-  const receipt = await getReceiptByToken(token);
+  let receipt;
+  try {
+    receipt = await getReceiptByToken(token);
+  } catch {
+    return (
+      <main className="mx-auto w-full max-w-3xl px-5 py-16 sm:px-8">
+        <p className="text-[11px] font-medium tracking-[0.4em] text-cyan-300/90 uppercase">
+          Proof receipt
+        </p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
+          The receipt store is unreachable
+        </h1>
+        <p className="mt-4 text-sm leading-7 text-slate-300">
+          This receipt exists in Toby&apos;s records, but the database did not answer just now. Nothing
+          was changed. Try again in a minute.
+        </p>
+        <Link className="mt-8 inline-block text-sm text-cyan-300 underline underline-offset-4" href="/">
+          Back to Toby
+        </Link>
+      </main>
+    );
+  }
   if (!receipt) notFound();
 
   return (

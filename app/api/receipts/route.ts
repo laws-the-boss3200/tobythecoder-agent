@@ -70,11 +70,19 @@ export async function POST(request: Request) {
     );
   }
 
-  const { shareToken } = await createReceipt({
-    ...input,
-    events: input.events,
-    userEmail: email ?? "dev@localhost",
-  });
+  let shareToken: string;
+  try {
+    ({ shareToken } = await createReceipt({
+      ...input,
+      events: input.events,
+      userEmail: email ?? "dev@localhost",
+    }));
+  } catch {
+    return NextResponse.json(
+      { error: "The receipt store did not accept that write. Nothing was saved." },
+      { status: 503 },
+    );
+  }
 
   return NextResponse.json(
     { token: shareToken, url: `/receipts/${shareToken}` },
