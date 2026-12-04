@@ -7,7 +7,7 @@
     "#evals/*": "./evals/*"
   },
   "scripts": {
-    "build": "node scripts/clean-dev-types.mjs && next build",
+    "build": "node scripts/db-migrate.mjs && node scripts/clean-dev-types.mjs && next build",
     "deploy": "eve deploy",
     "dev": "next dev",
     "eval": "eve eval",
