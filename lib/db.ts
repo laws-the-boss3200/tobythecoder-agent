@@ -39,6 +39,13 @@ function getPool(): Pool {
     throw new Error("DATABASE_URL is not configured");
   }
 
+  if (!/^postgres(ql)?:\/\//.test(connectionString)) {
+    throw Object.assign(
+      new Error("DATABASE_URL must be a postgres:// or postgresql:// connection string"),
+      { code: "INVALID_DATABASE_URL" },
+    );
+  }
+
   globalForDb.knowledgeForgePool ??= new Pool({
     connectionString,
     connectionTimeoutMillis: 10_000,
@@ -297,6 +304,7 @@ export async function getReceiptByToken(token: string): Promise<Receipt | null> 
 /** Health probe for the status page: can the server reach the database, and is the schema there? */
 export async function checkDatabase(): Promise<{
   readonly database: "connected" | "unreachable";
+  readonly detail?: string;
   readonly error?: string;
   readonly schema: "missing" | "ready";
 }> {
@@ -308,8 +316,19 @@ export async function checkDatabase(): Promise<{
     await ensureSchema();
     return { database: "connected", schema: "ready" };
   } catch (cause) {
-    const code = (cause as { code?: string } | undefined)?.code;
-    return { database: "unreachable", error: code ?? "unknown_error", schema: "missing" };
+    const error = cause as { code?: string; name?: string; message?: string } | undefined;
+    // The message can name the host but never the password: strip any connection string.
+    const detail = (error?.message ?? "")
+      .split("\n")[0]
+      .replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-url]")
+      .replace(/password=\S+/gi, "password=[redacted]")
+      .slice(0, 160);
+    return {
+      database: "unreachable",
+      detail: detail || undefined,
+      error: error?.code ?? error?.name ?? "unknown_error",
+      schema: "missing",
+    };
   }
 }
 
