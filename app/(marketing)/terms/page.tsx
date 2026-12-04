@@ -3,7 +3,7 @@ import { CONTACT_EMAIL } from "@/app/_components/site-chrome";
 
 export const metadata: Metadata = {
   title: "Terms",
-  description: "The terms that apply when you use Tobythecoder.",
+  description: "The terms that apply when you use Toby the Coder.",
 };
 
 const UPDATED = "November 30, 2026";
@@ -30,10 +30,10 @@ export default function TermsPage() {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">What the agent is, and is not</h2>
           <p>
-            Tobythecoder is an AI research agent. It separates claims, looks for supporting sources and
-            reports what it found. Verification is best effort: it reduces the chance of an unsupported
-            claim reaching you, it does not make every sentence true, and sources can themselves be
-            wrong. Treat the output as a starting point for your own judgement.
+            Toby the Coder is an AI coding agent. It writes and changes code, runs it in a sandbox and
+            reports what passed and what did not. Testing is best effort: it reduces the chance of a
+            broken change reaching you, it does not make every line correct, and generated code is your
+            responsibility once you ship it. Review anything you did not write yourself.
           </p>
           <p>
             The service does not provide legal, medical, financial or other professional advice, and its
@@ -52,7 +52,7 @@ export default function TermsPage() {
 
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Acceptable use</h2>
-          <p>Do not use Tobythecoder to:</p>
+          <p>Do not use Toby the Coder to:</p>
           <ul className="flex list-disc flex-col gap-2 pl-5 marker:text-cyan-300/70">
             <li>break the law, infringe copyright, or violate someone&apos;s privacy;</li>
             <li>generate harassment, malware, or deliberately deceptive material;</li>

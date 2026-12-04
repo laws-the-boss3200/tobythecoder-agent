@@ -3,7 +3,7 @@ import { AuthenticatedAgentChat } from "@/app/_components/authenticated-agent-ch
 
 export const metadata: Metadata = {
   title: "Chat",
-  description: "Talk to Tobythecoder and get cited, verified answers.",
+  description: "Build something new or fix a repo with Toby the Coder.",
 };
 
 export default function ChatPage() {

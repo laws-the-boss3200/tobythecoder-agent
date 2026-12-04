@@ -1,36 +1,92 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
-const STEPS = [
+const LOOP = [
   {
     number: "01",
-    title: "Bring your sources",
-    body: "Ask a question, or hand over a URL, a PDF, an RSS feed or a note. Tobythecoder reads the material instead of guessing from memory.",
+    title: "Understand",
+    body: "Toby restates the request in one or two sentences. If it is unclear it asks up to three questions, then moves.",
   },
   {
     number: "02",
-    title: "Every claim gets checked",
-    body: "The draft answer is split into individual claims. Each claim has to hold up against at least two independent sources before it survives.",
+    title: "Plan",
+    body: "A numbered plan with a one-line success check for every step, on screen while the work runs.",
   },
   {
     number: "03",
-    title: "You get the receipts",
-    body: "What is left is an answer with its citations attached — and a clear flag on anything that could not be verified.",
+    title: "Build",
+    body: "Code is written in small steps and saved as it goes. Files that do not need to change are left alone.",
+  },
+  {
+    number: "04",
+    title: "Run",
+    body: "The project is installed, built and started in an isolated sandbox, never on your machine.",
+  },
+  {
+    number: "05",
+    title: "Test",
+    body: "The project's own tests run, new tests cover what was added, and the app gets used the way a real user would.",
+  },
+  {
+    number: "06",
+    title: "Fix",
+    body: "A failure is read, the cause is fixed, the check reruns. Eight loops max, then Toby stops and says exactly what is stuck.",
+  },
+  {
+    number: "07",
+    title: "Deliver",
+    body: "New builds hand back a preview and the file tree. Repo work hands back a pull request and a summary of what changed.",
   },
 ] as const;
 
-const AUDIENCE = [
+const EDGE = [
   {
-    title: "Researchers",
-    body: "Notes and literature reviews where a citation has to survive a reviewer, not just a plausibility check.",
+    status: "Rule",
+    title: "Toby Never Ships Broken",
+    body: "No success message unless the tests passed in that run. Anything stuck is reported as stuck, with what Toby tried and what it recommends.",
   },
   {
-    title: "Analysts and writers",
-    body: "Briefs and reports that quote numbers, so every figure carries the source it came from.",
+    status: "Live",
+    title: "Live Build Theater",
+    body: "The workspace streams the plan, the files, the test runs and the errors as they happen, with one calm line on what Toby is doing and why.",
   },
   {
-    title: "Teams auditing AI",
-    body: "A second pass over answers produced elsewhere, with the unsupported parts called out instead of smoothed over.",
+    status: "Live",
+    title: "The Big Boss Voice",
+    body: "Short sentences, zero corporate fluff. If a request is a bad idea, Toby says so and offers the better move before writing a line.",
+  },
+  {
+    status: "Next",
+    title: "Proof Receipts",
+    body: "A plain-English page for every finished task: what changed, every test that ran, the pass and fail counts, screenshots, and a shareable link.",
+  },
+  {
+    status: "Next",
+    title: "Toby Remembers Your Project",
+    body: "Per-repo memory of the stack, the conventions, past decisions and the things you said never to touch, read before every task.",
+  },
+] as const;
+
+const REPO_MODE = [
+  {
+    number: "01",
+    title: "Bring the repo",
+    body: "Mention @tobythecoder in an issue or a pull request comment on a repo you own or contribute to.",
+  },
+  {
+    number: "02",
+    title: "Toby maps it",
+    body: "Language, framework, install, run and test commands, and the exact code that matters. No guessing.",
+  },
+  {
+    number: "03",
+    title: "The change lands",
+    body: "Work happens on a new branch, and the project's tests run before and after the change.",
+  },
+  {
+    number: "04",
+    title: "You get the pull request",
+    body: "A PR that says what changed, what was tested, and what could not be verified. Main is never pushed.",
   },
 ] as const;
 
@@ -39,24 +95,35 @@ export default function LandingPage() {
     <main className="flex flex-1 flex-col">
       <section className="mx-auto w-full max-w-6xl px-5 pt-14 pb-16 sm:px-8 sm:pt-24 sm:pb-24">
         <p className="text-[11px] font-medium tracking-[0.4em] text-cyan-300/90 uppercase">
-          AI verification agent
+          AI coding agent
         </p>
         <h1 className="mt-4 text-4xl font-semibold tracking-tight break-words text-white sm:text-6xl">
-          Tobythecoder
+          Toby the Coder
         </h1>
-        <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg">
-          Tobythecoder turns your sources into answers you can defend: it breaks every reply into
-          individual claims and checks each one against at least two independent sources before you
-          rely on it.
+        <p className="mt-4 max-w-2xl text-xl font-medium text-slate-100 sm:text-2xl">
+          Builds and fixes software from plain English.
         </p>
-        <div className="mt-8 flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+        <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg">
+          Say what you want built or what is broken. Toby plans it, writes the code, runs it, tests it
+          and fixes what fails before it calls the job done. A brand-new app or an existing repo — same
+          loop either way.
+        </p>
+        <div className="mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
           <Button asChild className="w-full sm:w-auto" size="lg">
-            <Link href="/login">Create your account</Link>
+            <Link href="/chat">Build something new</Link>
           </Button>
-          <p className="text-sm text-slate-400">
-            Sign in with the account you already have — it takes seconds.
-          </p>
+          <Button
+            asChild
+            className="w-full border-white/25 bg-transparent text-slate-100 hover:bg-white/10 hover:text-white sm:w-auto"
+            size="lg"
+            variant="outline"
+          >
+            <Link href="#repo-mode">Fix my repo</Link>
+          </Button>
         </div>
+        <p className="mt-4 text-sm text-slate-400">
+          Build something new opens the workspace. Repo fixes run in GitHub, next to your code.
+        </p>
       </section>
 
       <section
@@ -64,14 +131,17 @@ export default function LandingPage() {
         className="mx-auto w-full max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24"
         id="how-it-works"
       >
-        <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="how-it-works-title">
-          How it works
+        <h2
+          className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+          id="how-it-works-title"
+        >
+          The loop
         </h2>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
-          Three steps, in order. Nothing is published until the check in step two passes.
+          Every task runs the same seven steps. Nothing gets called done until the tests pass.
         </p>
-        <ol className="mt-8 grid gap-4 sm:grid-cols-3">
-          {STEPS.map((step) => (
+        <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {LOOP.map((step) => (
             <li
               className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
               key={step.number}
@@ -86,16 +156,26 @@ export default function LandingPage() {
         </ol>
       </section>
 
-      <section aria-labelledby="who-its-for" className="mx-auto w-full max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24">
-        <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="who-its-for">
-          Who it is for
+      <section
+        aria-labelledby="edge-title"
+        className="mx-auto w-full max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24"
+        id="edge"
+      >
+        <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="edge-title">
+          The Edge
         </h2>
-        <ul className="mt-8 grid gap-4 sm:grid-cols-3">
-          {AUDIENCE.map((item) => (
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
+          Five things that make Toby worth handing a real job. Each card says where it stands today.
+        </p>
+        <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {EDGE.map((item) => (
             <li
-              className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
+              className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
               key={item.title}
             >
+              <span className="w-fit rounded-full border border-cyan-300/30 bg-cyan-400/10 px-3 py-1 text-[10px] font-medium tracking-[0.25em] text-cyan-200 uppercase">
+                {item.status}
+              </span>
               <h3 className="text-base font-medium text-white">{item.title}</h3>
               <p className="text-sm leading-6 text-slate-300">{item.body}</p>
             </li>
@@ -103,19 +183,60 @@ export default function LandingPage() {
         </ul>
       </section>
 
-      <section className="mx-auto w-full max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28">
+      <section
+        aria-labelledby="repo-mode-title"
+        className="mx-auto w-full max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24"
+        id="repo-mode"
+      >
+        <h2
+          className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+          id="repo-mode-title"
+        >
+          Repo mode
+        </h2>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
+          Toby works where your code already lives. No export, no pasting files into a chat box.
+        </p>
+        <ol className="mt-8 grid max-w-4xl gap-4 sm:grid-cols-2">
+          {REPO_MODE.map((step) => (
+            <li
+              className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
+              key={step.number}
+            >
+              <span className="font-mono text-xs tracking-[0.3em] text-cyan-300/90">
+                {step.number}
+              </span>
+              <h3 className="text-lg font-medium text-white">{step.title}</h3>
+              <p className="text-sm leading-6 text-slate-300">{step.body}</p>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-6 max-w-2xl text-sm leading-6 text-slate-400">
+          Repo work needs owner, member or collaborator access to the repository. Anything else, Toby
+          stops and says so instead of asking for a token.
+        </p>
+      </section>
+
+      <section
+        aria-labelledby="pricing-title"
+        className="mx-auto w-full max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28"
+        id="pricing"
+      >
         <div className="flex flex-col items-start gap-5 rounded-3xl border border-cyan-300/20 bg-cyan-500/[0.06] p-6 shadow-[0_0_70px_-30px_rgba(56,189,248,0.8)] sm:flex-row sm:items-center sm:justify-between sm:p-10">
           <div className="min-w-0">
-            <h2 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">
-              Start with one question
+            <h2
+              className="text-xl font-semibold tracking-tight text-white sm:text-2xl"
+              id="pricing-title"
+            >
+              Pricing
             </h2>
             <p className="mt-2 max-w-xl text-sm leading-6 text-slate-300">
-              Bring a claim you are unsure about. Tobythecoder will tell you what holds up, what does
-              not, and which source says so.
+              Free while Toby is in beta. Metered plans land later — no card, no per-task invoice,
+              nothing to pay to start.
             </p>
           </div>
           <Button asChild className="w-full shrink-0 sm:w-auto" size="lg">
-            <Link href="/login">Create your account</Link>
+            <Link href="/chat">Start a task</Link>
           </Button>
         </div>
       </section>

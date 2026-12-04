@@ -20,9 +20,9 @@ const mono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Tobythecoder", template: "%s — Tobythecoder" },
+  title: { default: "Toby the Coder", template: "%s — Toby the Coder" },
   description:
-    "Tobythecoder turns your sources into cited, verified answers — every claim checked against independent sources.",
+    "Toby the Coder builds and fixes software from plain English: plan, write, run, test, fix, deliver.",
 };
 
 // The page and Eve routes validate the generated app's Better Auth session.

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 export const CONTACT_EMAIL = "3two.3200@gmail.com";
-export const PRODUCT_NAME = "Tobythecoder";
+export const PRODUCT_NAME = "Toby the Coder";
 
 export function SiteHeader() {
   return (
@@ -22,9 +22,15 @@ export function SiteHeader() {
           </Link>
           <Link
             className="hidden text-slate-300 transition hover:text-white focus-visible:outline-2 focus-visible:outline-cyan-300 sm:inline"
-            href="/privacy"
+            href="/#repo-mode"
           >
-            Privacy
+            Repo mode
+          </Link>
+          <Link
+            className="hidden text-slate-300 transition hover:text-white focus-visible:outline-2 focus-visible:outline-cyan-300 sm:inline"
+            href="/#pricing"
+          >
+            Pricing
           </Link>
           <Link
             className="rounded-full border border-white/20 px-4 py-1.5 text-slate-100 transition hover:border-cyan-300/60 hover:text-white focus-visible:outline-2 focus-visible:outline-cyan-300"

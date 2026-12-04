@@ -3,7 +3,7 @@ import { CONTACT_EMAIL } from "@/app/_components/site-chrome";
 
 export const metadata: Metadata = {
   title: "Privacy",
-  description: "What Tobythecoder collects, why, and how to have it removed.",
+  description: "What Toby the Coder collects, why, and how to have it removed.",
 };
 
 const UPDATED = "November 30, 2026";
@@ -21,7 +21,7 @@ export default function PrivacyPage() {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">What this covers</h2>
           <p>
-            This policy explains what Tobythecoder (&quot;the service&quot;, &quot;we&quot;) stores when
+            This policy explains what Toby the Coder (&quot;the service&quot;, &quot;we&quot;) stores when
             you use tobythecoder.space, and what it never does. It applies to the website and the agent
             you talk to through it.
           </p>

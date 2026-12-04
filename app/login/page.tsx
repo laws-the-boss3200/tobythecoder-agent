@@ -9,7 +9,7 @@ import { auth, isGoogleAuthEnabled } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to Tobythecoder with Vercel.",
+  description: "Sign in to Toby the Coder with Vercel.",
 };
 
 export default async function LoginPage() {
@@ -27,7 +27,7 @@ export default async function LoginPage() {
                 className="text-[11px] font-medium tracking-[0.35em] text-cyan-300/90 uppercase transition hover:text-cyan-200"
                 href="/"
               >
-                Tobythecoder
+                Toby the Coder
               </Link>
               <h1 className="text-2xl font-semibold tracking-tight text-white">Sign in</h1>
               <p className="text-sm leading-6 text-slate-300">
