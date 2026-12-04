@@ -3,6 +3,9 @@ import { getVercelOidcToken } from '@vercel/oidc';
 
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const DEVELOPMENT_ALLOWED_HOSTS = ['localhost:*', '127.0.0.1:*'];
+// Custom production domains are not part of VERCEL_URL / VERCEL_PROJECT_PRODUCTION_URL,
+// so they have to be trusted explicitly.
+const PRODUCTION_ALLOWED_HOSTS = ['tobythecoder.space', 'www.tobythecoder.space'];
 
 function getAllowedHosts(): string[] {
   if (process.env.NODE_ENV === 'development') {
@@ -16,7 +19,7 @@ function getAllowedHosts(): string[] {
   if (deploymentHosts.length === 0) {
     throw new Error('No trusted deployment hosts are configured');
   }
-  return Array.from(new Set(deploymentHosts));
+  return Array.from(new Set([...PRODUCTION_ALLOWED_HOSTS, ...deploymentHosts]));
 }
 
 function requireEnvironmentVariable(name: string): string {
