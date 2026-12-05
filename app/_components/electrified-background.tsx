@@ -94,6 +94,11 @@ export function ElectrifiedBackground() {
   return (
     <div className="electric-stage" aria-hidden>
       <div className="electric-sky" />
+      <img
+        alt=""
+        className="absolute top-0 h-[78vh] w-full object-cover opacity-60 mix-blend-screen [mask-image:radial-gradient(75%_100%_at_72%_34%,#000_24%,transparent_78%)]"
+        src="/hero/nebula.webp"
+      />
       <div className="electric-rings" />
       <div className="electric-haze" />
       <div className="electric-ground" />
