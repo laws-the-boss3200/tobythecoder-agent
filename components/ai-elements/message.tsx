@@ -3,13 +3,15 @@
 import { Button } from "@/components/ui/button";
 import { ButtonGroup, ButtonGroupText } from "@/components/ui/button-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  CODE_THEMES,
+  codeLanguages,
+  createCodeHighlighter,
+  loadHighlighter,
+  resolveLanguage,
+} from "@/lib/code-highlighting";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
-import {
-  createCodePlugin,
-  type CodeHighlighterPlugin,
-  type HighlightResult,
-} from "@streamdown/code";
 import type { UIMessage } from "ai";
 import { ChevronLeftIcon, ChevronRightIcon, TriangleAlert } from "lucide-react";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
@@ -24,15 +26,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  bundledLanguages,
-  bundledLanguagesInfo,
-  createHighlighter,
-  type BundledLanguage,
-  type BundledTheme,
-  type Highlighter,
-} from "shiki";
-import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
-import { defaultComponents, Streamdown, type Components, type ExtraProps } from "streamdown";
+  defaultComponents,
+  Streamdown,
+  type CodeHighlighterPlugin,
+  type Components,
+  type ExtraProps,
+  type HighlightResult,
+} from "streamdown";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -298,21 +298,12 @@ type CodeFallback = {
   reason: "load-error" | "unsupported-language";
 };
 
-const streamdownCodePlugin = createCodePlugin();
-const streamdownCodeThemes: [BundledTheme, BundledTheme] = ["github-light", "github-dark"];
-const languageIds = new Map<string, string>();
-for (const info of bundledLanguagesInfo) {
-  languageIds.set(info.id, info.id);
-  for (const alias of info.aliases ?? []) {
-    languageIds.set(alias, info.id);
-  }
-}
+const chatCodeHighlighter = createCodeHighlighter();
 
 const codeFallbacks = new Map<string, CodeFallback>();
 const codeFallbackListeners = new Set<() => void>();
 const languageGrammars = new Map<string, Promise<unknown>>();
 const unloadableLanguages = new Set<string>();
-const localHighlighters = new Map<string, Promise<Highlighter>>();
 
 const stripTrailingNewlines = (code: string) => code.replace(/\n+$/, "");
 
@@ -346,16 +337,14 @@ const subscribeToCodeFallbacks = (listener: () => void) => {
   };
 };
 
-// Warm the same grammar module `@streamdown/code` loads, because the plugin
-// only logs a failed load to the console and never calls its callback.
+// A grammar that fails to load only reaches the highlighter as an error, so the
+// same module is warmed here where the Retry notice can see the failure.
 const warmLanguageGrammar = (languageId: string) => {
   const cached = languageGrammars.get(languageId);
   if (cached) {
     return cached;
   }
-  const loader = (
-    bundledLanguages as Record<string, (() => Promise<unknown>) | undefined>
-  )[languageId];
+  const loader = codeLanguages[languageId];
   if (!loader) {
     return Promise.resolve();
   }
@@ -368,39 +357,23 @@ const warmLanguageGrammar = (languageId: string) => {
   return grammar;
 };
 
-const getLocalHighlighter = (languageId: string) => {
-  const cached = localHighlighters.get(languageId);
-  if (cached) {
-    return cached;
-  }
-  const highlighter = createHighlighter({
-    engine: createJavaScriptRegexEngine({ forgiving: true }),
-    langs: [languageId as BundledLanguage],
-    themes: streamdownCodeThemes,
-  }).catch((error: unknown) => {
-    localHighlighters.delete(languageId);
-    throw error;
-  });
-  localHighlighters.set(languageId, highlighter);
-  return highlighter;
-};
-
 const chatCodePlugin: CodeHighlighterPlugin = {
-  getSupportedLanguages: () => streamdownCodePlugin.getSupportedLanguages(),
-  getThemes: () => streamdownCodePlugin.getThemes(),
+  getSupportedLanguages: () => chatCodeHighlighter.getSupportedLanguages(),
+  getThemes: () => chatCodeHighlighter.getThemes(),
   name: "shiki",
-  supportsLanguage: (language) => streamdownCodePlugin.supportsLanguage(language),
+  supportsLanguage: (language) => chatCodeHighlighter.supportsLanguage(language),
   type: "code-highlighter",
   highlight({ code, language, themes }, callback) {
     const key = codeFallbackKey(code, language);
+    const languageId = resolveLanguage(language);
 
-    if (!streamdownCodePlugin.supportsLanguage(language)) {
-      // The plugin quietly highlights this as `text`; say so as well.
+    if (!languageId) {
+      // The highlighter renders an unknown language as `text`; say so as well.
       setCodeFallback(key, { language, reason: "unsupported-language" });
-      return streamdownCodePlugin.highlight({ code, language, themes }, callback);
+
+      return chatCodeHighlighter.highlight({ code, language, themes }, callback);
     }
 
-    const languageId = languageIds.get(language.trim().toLowerCase()) ?? language;
     let delivered = false;
     const deliver = (result: HighlightResult) => {
       delivered = true;
@@ -411,11 +384,11 @@ const chatCodePlugin: CodeHighlighterPlugin = {
     if (unloadableLanguages.has(languageId)) {
       // The plugin cached its failed load for good, so Retry could never recover
       // through it: highlight here instead, where a failure resets the cache.
-      getLocalHighlighter(languageId)
+      loadHighlighter(languageId)
         .then((highlighter) => {
           const result = highlighter.codeToTokens(code, {
-            lang: languageId as BundledLanguage,
-            themes: { dark: streamdownCodeThemes[1], light: streamdownCodeThemes[0] },
+            lang: languageId,
+            themes: { dark: CODE_THEMES[1], light: CODE_THEMES[0] },
           });
           // Same shape the plugin hands back; only the token types differ.
           deliver(result as unknown as HighlightResult);
@@ -428,7 +401,7 @@ const chatCodePlugin: CodeHighlighterPlugin = {
       return null;
     }
 
-    const cached = streamdownCodePlugin.highlight({ code, language, themes }, deliver);
+    const cached = chatCodeHighlighter.highlight({ code, language, themes }, deliver);
     if (cached) {
       setCodeFallback(key, null);
       return cached;
@@ -522,9 +495,9 @@ const MarkdownCode = (props: ComponentProps<"code"> & ExtraProps) => {
 
 const streamdownComponents: Components = { code: MarkdownCode };
 
-// Mermaid and KaTeX are still left out (they added ~12 MB to every bundle), but
-// chat fences now highlight through `@streamdown/code`, which pulls one Shiki
-// grammar at a time instead of the whole pack up front.
+// Mermaid and KaTeX are still left out (they added ~12 MB to every bundle), and
+// chat fences highlight through the shared highlighter, which loads one grammar
+// at a time instead of the whole pack up front.
 const streamdownPlugins = { cjk, code: chatCodePlugin };
 
 export const MessageResponse = memo(

@@ -8,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { codeLanguages, resolveLanguage } from "@/lib/code-highlighting";
 import { cn } from "@/lib/utils";
 import { CheckIcon, CopyIcon, TriangleAlert } from "lucide-react";
 import type { ComponentProps, CSSProperties, HTMLAttributes } from "react";
@@ -21,85 +22,13 @@ import {
   useRef,
   useState,
 } from "react";
-// Grammar files are imported one by one on demand: the bundled web set ships
-// ~75 grammars (~4.7 MB) and overflows the Workers upload budget.
+// Grammars are imported one by one on demand: Shiki's bundled web set ships
+// ~75 of them (~4.7 MB) and overflows the Workers upload budget.
 import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
-import type { LanguageRegistration, ThemedToken } from "shiki/types";
+import type { ThemedToken } from "shiki/types";
 
 type BundledLanguage = string;
-type LanguageLoader = () => Promise<{ default: LanguageRegistration[] }>;
-
-const codeLanguages: Record<string, LanguageLoader> = {
-  bash: () => import("shiki/langs/bash.mjs"),
-  c: () => import("shiki/langs/c.mjs"),
-  cpp: () => import("shiki/langs/cpp.mjs"),
-  csharp: () => import("shiki/langs/csharp.mjs"),
-  css: () => import("shiki/langs/css.mjs"),
-  dart: () => import("shiki/langs/dart.mjs"),
-  diff: () => import("shiki/langs/diff.mjs"),
-  dockerfile: () => import("shiki/langs/dockerfile.mjs"),
-  go: () => import("shiki/langs/go.mjs"),
-  graphql: () => import("shiki/langs/graphql.mjs"),
-  hcl: () => import("shiki/langs/hcl.mjs"),
-  html: () => import("shiki/langs/html.mjs"),
-  ini: () => import("shiki/langs/ini.mjs"),
-  java: () => import("shiki/langs/java.mjs"),
-  javascript: () => import("shiki/langs/javascript.mjs"),
-  json: () => import("shiki/langs/json.mjs"),
-  jsx: () => import("shiki/langs/jsx.mjs"),
-  kotlin: () => import("shiki/langs/kotlin.mjs"),
-  lua: () => import("shiki/langs/lua.mjs"),
-  makefile: () => import("shiki/langs/makefile.mjs"),
-  markdown: () => import("shiki/langs/markdown.mjs"),
-  php: () => import("shiki/langs/php.mjs"),
-  powershell: () => import("shiki/langs/powershell.mjs"),
-  proto: () => import("shiki/langs/proto.mjs"),
-  python: () => import("shiki/langs/python.mjs"),
-  r: () => import("shiki/langs/r.mjs"),
-  ruby: () => import("shiki/langs/ruby.mjs"),
-  rust: () => import("shiki/langs/rust.mjs"),
-  scala: () => import("shiki/langs/scala.mjs"),
-  sql: () => import("shiki/langs/sql.mjs"),
-  svelte: () => import("shiki/langs/svelte.mjs"),
-  swift: () => import("shiki/langs/swift.mjs"),
-  toml: () => import("shiki/langs/toml.mjs"),
-  tsx: () => import("shiki/langs/tsx.mjs"),
-  typescript: () => import("shiki/langs/typescript.mjs"),
-  vue: () => import("shiki/langs/vue.mjs"),
-  xml: () => import("shiki/langs/xml.mjs"),
-  yaml: () => import("shiki/langs/yaml.mjs"),
-};
-
-// Fence aliases models commonly emit.
-const languageAliases: Record<string, string> = {
-  "c++": "cpp",
-  "c#": "csharp",
-  cs: "csharp",
-  docker: "dockerfile",
-  gql: "graphql",
-  htm: "html",
-  js: "javascript",
-  kt: "kotlin",
-  kts: "kotlin",
-  make: "makefile",
-  md: "markdown",
-  mf: "makefile",
-  pb: "proto",
-  protobuf: "proto",
-  ps1: "powershell",
-  pwsh: "powershell",
-  py: "python",
-  rb: "ruby",
-  rs: "rust",
-  sh: "bash",
-  shell: "bash",
-  tf: "hcl",
-  terraform: "hcl",
-  ts: "typescript",
-  yml: "yaml",
-  zsh: "bash",
-};
 
 // Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline
 // oxlint-disable-next-line eslint(no-bitwise)
@@ -216,11 +145,6 @@ const getHighlighter = (): Promise<HighlighterCore> => {
     });
   }
   return highlighterPromise;
-};
-
-const resolveLanguage = (language: string) => {
-  const resolved = languageAliases[language.toLowerCase()] ?? language.toLowerCase();
-  return resolved in codeLanguages ? resolved : undefined;
 };
 
 // Fences that ask for plain text on purpose: no grammar, and no warning either.
