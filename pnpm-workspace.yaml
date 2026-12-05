@@ -2,5 +2,7 @@ minimumReleaseAge: 0
 minimumReleaseAgeStrict: true
 allowBuilds:
   esbuild: true
+  # Pulled in by the OTLP protobuf exporters; its postinstall is not needed.
+  protobufjs: false
   sharp: false
   workerd: true

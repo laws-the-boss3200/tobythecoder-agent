@@ -63,9 +63,11 @@ export async function POST(request: Request) {
   }
 
   const input = parsed.data;
-  if (input.verified && input.failed > 0) {
+  // Verified is only truthful when this run's tests passed. No test run, or any
+  // failure, must be saved as "Needs Attention" instead.
+  if (input.verified && (input.failed > 0 || input.passed === 0)) {
     return NextResponse.json(
-      { error: "A verified receipt cannot have failing tests." },
+      { error: "A verified receipt needs passing tests and no failures." },
       { status: 400 },
     );
   }

@@ -4,6 +4,10 @@
 -- Every row belongs to one signed-in user by email. Row level security is on and no
 -- policy is granted to anon or authenticated, so only the server's own connection
 -- (the table owner) can read or write these rows.
+--
+-- GENERATED FILE. The definition lives in db/schema.ts and lib/db.ts imports it;
+-- change it there and run `pnpm db:schema` to write this file again.
+
 create table if not exists tasks (
   id text primary key,
   session_id text,

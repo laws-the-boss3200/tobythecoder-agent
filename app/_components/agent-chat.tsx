@@ -1,27 +1,34 @@
 "use client";
 
+import Link from "next/link";
 import { ClientError, type MessagePart } from "eve/client";
 import {
   activeTurn,
   activity,
+  calls,
+  deliveries,
   failure,
   interaction,
   interactions,
   turns,
   type Activity,
+  type SessionView,
 } from "eve/events";
 import { useEveAgent } from "eve/react";
 import {
   ActivityIcon,
   AlertCircleIcon,
   BrainIcon,
+  CopyIcon,
   PlusIcon,
+  ShieldCheckIcon,
   ShieldIcon,
   SquareIcon,
   ZapIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { draftReceipt, humanDuration, type ReceiptDraft } from "@/lib/turn-receipt";
 import {
   Conversation,
   ConversationContent,
@@ -60,9 +67,11 @@ export function AgentChat({
 }) {
   const [cancellationError, setCancellationError] = useState<string>();
   const [hasInputText, setHasInputText] = useState(false);
+  const [receipt, setReceipt] = useState<(ReceiptDraft & { token: string }) | undefined>();
   const hasSubmittedMessage = useRef(false);
   const pendingSessionTitle = useRef<string | undefined>(undefined);
   const recordedSessionIds = useRef(new Set<string>());
+  const recordedTurnIds = useRef(new Set<string>());
   const recordSession = (nextSessionId: string, title: string) => {
     if (!chatHistoryEnabled || recordedSessionIds.current.has(nextSessionId)) return;
     recordedSessionIds.current.add(nextSessionId);
@@ -84,6 +93,59 @@ export function AgentChat({
       `/s/${encodeURIComponent(nextSessionId)}`,
     );
   };
+  /**
+   * A finished turn becomes a task with a proof receipt: its ordered tool steps, the
+   * test counts those commands reported, and Verified only when they passed.
+   */
+  const recordTurn = (view: SessionView) => {
+    const turn = turns(view)
+      .filter((candidate) => candidate.status === "settled")
+      .at(-1);
+    if (turn === undefined || recordedTurnIds.current.has(turn.turnId)) return;
+
+    const turnCalls = calls(view, { kind: "tool", turnId: turn.turnId });
+    // A plain answer did no work, so it is a conversation, not a task.
+    if (turnCalls.length === 0) return;
+    recordedTurnIds.current.add(turn.turnId);
+
+    const asked = deliveries(view, { turnId: turn.turnId })
+      .flatMap((delivery) => delivery.parts ?? [])
+      .flatMap((part) => (part.kind === "text" ? [part.text] : []))
+      .join("\n")
+      .trim();
+
+    const draft = draftReceipt(
+      {
+        calls: turnCalls.map((call) => ({
+          endedAt: call.endedAt,
+          error: call.error?.message,
+          label: call.label,
+          name: call.name,
+          output: flattenOutput(call.output),
+          startedAt: call.startedAt,
+          state: call.state,
+        })),
+        prompt: asked.length > 0 ? asked : (pendingSessionTitle.current ?? ""),
+        turnFailed: turn.outcome !== "completed",
+      },
+      { endedAt: turn.endedAt, startedAt: turn.startedAt },
+    );
+
+    // The receipt is additive: a store that is switched off or unreachable never
+    // interrupts the conversation.
+    void fetch("/api/receipts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(draft),
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = (await response.json()) as { token?: string };
+        if (typeof body.token === "string") setReceipt({ ...draft, token: body.token });
+      })
+      .catch(() => undefined);
+  };
+
   const agent = useEveAgent({
     agent: WEB_CHAT_AGENT,
     prewarm: hasInputText,
@@ -99,6 +161,9 @@ export function AgentChat({
       if (!hasSubmittedMessage.current || session === undefined) return;
       replaceSessionRoute(session.sessionId);
       recordSession(session.sessionId, pendingSessionTitle.current ?? DEFAULT_CHAT_TITLE);
+    },
+    onFinish(snapshot) {
+      recordTurn(snapshot.view);
     },
   });
 
@@ -152,6 +217,7 @@ export function AgentChat({
 
     setHasInputText(false);
     setCancellationError(undefined);
+    setReceipt(undefined);
     pendingSessionTitle.current = text.slice(0, 120) || DEFAULT_CHAT_TITLE;
     hasSubmittedMessage.current = true;
     if (agent.session !== undefined) {
@@ -245,6 +311,7 @@ export function AgentChat({
               )}
               {showPendingThinking ? <PendingActivity activity={now} /> : null}
               {errorMessage ? <ErrorMessage message={errorMessage} /> : null}
+              {receipt === undefined ? null : <ReceiptNote receipt={receipt} />}
             </ConversationContent>
             <ConversationScrollButton />
           </Conversation>
@@ -351,6 +418,82 @@ function ComposerAction({
     </PromptInputButton>
   );
 }
+
+function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly token: string } }) {
+  const [copied, setCopied] = useState(false);
+  const path = `/receipts/${receipt.token}`;
+  const copyShareLink = () => {
+    void navigator.clipboard
+      ?.writeText(`${window.location.origin}${path}`)
+      .then(() => setCopied(true), () => undefined);
+  };
+
+  return (
+    <section className="rounded-2xl border border-white/15 bg-white/[0.04] p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <ShieldCheckIcon className="size-4 text-cyan-300" />
+        <h2 className="text-sm font-medium text-white">Proof receipt</h2>
+        <span
+          className={
+            receipt.verified
+              ? "rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.2em] text-emerald-300 uppercase"
+              : "rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.2em] text-amber-300 uppercase"
+          }
+        >
+          {receipt.verified ? "Verified" : "Needs Attention"}
+        </span>
+      </div>
+      <p className="mt-2 text-sm leading-6 break-words text-slate-300">{receipt.summary}</p>
+      <p className="mt-1 text-xs text-slate-400">
+        {receipt.passed} passed · {receipt.failed} failed · {humanDuration(receipt.durationSeconds)} ·{" "}
+        {receipt.events.length} step{receipt.events.length === 1 ? "" : "s"}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Link
+          className="rounded-full border border-white/20 px-3 py-1.5 text-xs text-slate-100 transition hover:border-cyan-300/60"
+          href={path}
+          target="_blank"
+        >
+          Open the receipt
+        </Link>
+        <Button
+          className="border border-white/20 bg-white/5 text-white hover:bg-white/10"
+          onClick={copyShareLink}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <CopyIcon className="size-3.5" />
+          {copied ? "Link copied" : "Copy share link"}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A call's output as text for the test counters. Long outputs keep both ends: a test
+ * runner prints its totals at the end, and its first lines say what ran.
+ */
+function flattenOutput(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  let text: string;
+  if (typeof value === "string") {
+    text = value;
+  } else {
+    try {
+      text = JSON.stringify(value);
+    } catch {
+      return undefined;
+    }
+  }
+  if (text.length <= MAX_OUTPUT_CHARS) return text;
+  const head = text.slice(0, 8_000);
+  const tail = text.slice(-(MAX_OUTPUT_CHARS - 8_000));
+  return `${head}\n…\n${tail}`;
+}
+
+const MAX_OUTPUT_CHARS = 20_000;
 
 function ErrorMessage({ message }: { readonly message: string }) {
   return (

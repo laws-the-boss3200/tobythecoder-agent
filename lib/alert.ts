@@ -7,6 +7,8 @@
  * nothing is sent and the error still reaches the deploy logs.
  */
 
+import { logger } from "@/lib/logger";
+
 const TIMEOUT_MS = 3_000;
 const REPEAT_WINDOW_MS = 10 * 60 * 1_000;
 const MAX_STACK_CHARS = 1_500;
@@ -94,12 +96,13 @@ export async function sendServerErrorAlert(report: ServerErrorReport): Promise<v
     });
 
     if (!response.ok) {
-      console.error(JSON.stringify({ event: "alert_failed", status: response.status }));
+      logger.error("alert_failed", { event: "alert_failed", status: response.status });
     }
   } catch (cause) {
     // Alerting must never turn a handled error into an unhandled one.
-    console.error(
-      JSON.stringify({ event: "alert_failed", message: (cause as Error | undefined)?.message }),
-    );
+    logger.error("alert_failed", {
+      event: "alert_failed",
+      message: (cause as Error | undefined)?.message,
+    });
   }
 }

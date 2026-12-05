@@ -3,6 +3,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { isChatHistoryEnabled } from "@/lib/chat-history";
 import { listChatSessions, saveChatSession } from "@/lib/db";
+import { logger } from "@/lib/logger";
 
 const chatSessionInput = z.object({
   sessionId: z.string().trim().min(1).max(200),
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json({ sessions: await listChatSessions(caller.email) });
   } catch (error) {
-    console.error("Unable to load chat sessions", error);
+    logger.error("Unable to load chat sessions", { error: (error as Error | undefined)?.message });
     return NextResponse.json({ error: "Unable to load chat sessions." }, { status: 503 });
   }
 }
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ saved }, { status: saved ? 201 : 200 });
   } catch (error) {
-    console.error("Unable to save chat session", error);
+    logger.error("Unable to save chat session", { error: (error as Error | undefined)?.message });
     return NextResponse.json({ error: "Unable to save chat session." }, { status: 503 });
   }
 }

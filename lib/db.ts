@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema";
 
 /**
  * Server-only Postgres access for the optional chat session history. Never
@@ -98,63 +99,13 @@ export function isDatabaseEnabled(): boolean {
   return Boolean(process.env.DATABASE_URL);
 }
 
-// The task schema, in the same shape as db/migrations/002_coder_tasks.sql. It is
-// applied on first use so a deploy can succeed before anyone has run a migration,
-// and it is skipped once the tables exist.
-const SCHEMA_SQL = `
-create table if not exists tasks (
-  id text primary key,
-  session_id text,
-  user_email text not null,
-  mode text not null check (mode in ('build', 'repo')),
-  prompt text not null,
-  status text not null default 'running'
-    check (status in ('running', 'verified', 'needs_attention', 'cancelled')),
-  summary text,
-  preview_url text,
-  pr_url text,
-  branch text,
-  retry_count integer not null default 0,
-  cost_cents integer not null default 0,
-  started_at timestamptz not null default now(),
-  finished_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-create index if not exists tasks_user_created_idx on tasks (user_email, created_at desc);
-create table if not exists task_events (
-  task_id text not null references tasks (id) on delete cascade,
-  sequence integer not null,
-  type text not null,
-  message text not null,
-  payload jsonb,
-  created_at timestamptz not null default now(),
-  primary key (task_id, sequence)
-);
-create table if not exists test_runs (
-  id text primary key,
-  task_id text not null references tasks (id) on delete cascade,
-  loop integer not null check (loop between 1 and 8),
-  passed integer not null default 0 check (passed >= 0),
-  failed integer not null default 0 check (failed >= 0),
-  error_summary text,
-  created_at timestamptz not null default now()
-);
-create index if not exists test_runs_task_loop_idx on test_runs (task_id, loop);
-create table if not exists receipts (
-  task_id text primary key references tasks (id) on delete cascade,
-  share_token text not null unique,
-  verified boolean not null,
-  summary text not null,
-  screenshots jsonb not null default '[]'::jsonb,
-  duration_seconds integer,
-  created_at timestamptz not null default now()
-);
-alter table tasks enable row level security;
-alter table task_events enable row level security;
-alter table test_runs enable row level security;
-alter table receipts enable row level security;
-`;
+// The schema is imported, not repeated: db/schema.ts is the one definition, and
+// db/migrations/002_coder_tasks.sql is generated from it. It is applied on first use
+// so a deploy can succeed before anyone has run a migration, and skipped once the
+// tables exist.
+const READY_SQL = `select (${SCHEMA_TABLES.map(
+  (table) => `to_regclass('public.${table}') is not null`,
+).join(" and ")}) as ready`;
 
 let schemaReady: Promise<void> | undefined;
 
@@ -162,12 +113,7 @@ let schemaReady: Promise<void> | undefined;
 export function ensureSchema(): Promise<void> {
   schemaReady ??= (async () => {
     const pool = getPool();
-    const { rows } = await pool.query<{ ready: boolean }>(
-      `select (to_regclass('public.tasks') is not null
-           and to_regclass('public.task_events') is not null
-           and to_regclass('public.test_runs') is not null
-           and to_regclass('public.receipts') is not null) as ready`,
-    );
+    const { rows } = await pool.query<{ ready: boolean }>(READY_SQL);
     if (rows[0]?.ready === true) return;
     await pool.query(SCHEMA_SQL);
   })().catch((cause: unknown) => {
@@ -184,8 +130,10 @@ export async function createReceipt(
   input: NewReceipt,
 ): Promise<{ readonly shareToken: string; readonly taskId: string }> {
   await ensureSchema();
-  if (input.verified && input.failed > 0) {
-    throw new Error("A verified receipt cannot have failing tests");
+  // Verified means the tests in this run passed. No test run, or any failure, is
+  // "Needs Attention" — a receipt may never claim more than the run proved.
+  if (input.verified && (input.failed > 0 || input.passed === 0)) {
+    throw new Error("A verified receipt needs passing tests and no failures");
   }
 
   const taskId = `task_${randomUUID().replaceAll("-", "")}`;
