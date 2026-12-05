@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema";
+import { SUPABASE_CA_CERTS } from "../db/supabase-ca";
 
 /**
  * Server-only Postgres access for the optional chat session history. Never
@@ -20,18 +21,50 @@ const globalForDb = globalThis as typeof globalThis & {
 
 const LOCAL_HOSTS = new Set(["0.0.0.0", "127.0.0.1", "::1", "localhost"]);
 
-function sslOptions(connectionString: string): { ssl?: { rejectUnauthorized: boolean } } {
+function isSupabaseHost(hostname: string): boolean {
+  return (
+    hostname.endsWith(".supabase.co") ||
+    hostname.endsWith(".supabase.com") ||
+    hostname.endsWith(".pooler.supabase.com")
+  );
+}
+
+/**
+ * How to reach the database in DATABASE_URL. Certificates are always verified:
+ * Supabase signs its database and pooler certificates with its own root CAs, so
+ * those are pinned from db/supabase-ca.ts, and every other host is verified
+ * against the system trust store. A database on this machine stays plaintext.
+ */
+function connectionOptions(connectionString: string): {
+  connectionString: string;
+  ssl?: { ca?: string[]; rejectUnauthorized: boolean };
+} {
+  let url: URL;
   try {
-    const { hostname } = new URL(connectionString);
-    // Hosted providers (Supabase, Neon, and the rest) refuse plaintext
-    // connections; ask for TLS whenever the URL does not, unless it points at a
-    // database on this machine.
-    return !LOCAL_HOSTS.has(hostname) && !connectionString.includes("sslmode=")
-      ? { ssl: { rejectUnauthorized: false } }
-      : {};
+    url = new URL(connectionString);
   } catch {
-    return {};
+    return { connectionString };
   }
+
+  if (LOCAL_HOSTS.has(url.hostname)) return { connectionString };
+
+  if (isSupabaseHost(url.hostname)) {
+    // pg lets a URL's sslmode replace the ssl option entirely, and sslmode=require
+    // would then verify against a trust store that lacks Supabase's CA.
+    url.searchParams.delete("sslmode");
+    return {
+      connectionString: url.toString(),
+      ssl: { ca: [...SUPABASE_CA_CERTS], rejectUnauthorized: true },
+    };
+  }
+
+  // Anywhere else, keep verification on unless the URL already says how to do TLS.
+  const setsOwnTls = ["sslmode", "sslrootcert", "sslcert", "sslkey"].some((name) =>
+    url.searchParams.has(name),
+  );
+  return setsOwnTls
+    ? { connectionString }
+    : { connectionString, ssl: { rejectUnauthorized: true } };
 }
 
 function getPool(): Pool {
@@ -48,10 +81,9 @@ function getPool(): Pool {
   }
 
   globalForDb.knowledgeForgePool ??= new Pool({
-    connectionString,
+    ...connectionOptions(connectionString),
     connectionTimeoutMillis: 10_000,
     max: 5,
-    ...sslOptions(connectionString),
   });
   return globalForDb.knowledgeForgePool;
 }
@@ -102,9 +134,10 @@ export function isDatabaseEnabled(): boolean {
 // The schema is imported, not repeated: db/schema.ts is the one definition, and
 // db/migrations/002_coder_tasks.sql is generated from it. It is applied on first use
 // so a deploy can succeed before anyone has run a migration, and skipped once the
-// tables exist.
+// tables exist. Names are unqualified so the tables live in whatever schema the
+// connection's search_path selects.
 const READY_SQL = `select (${SCHEMA_TABLES.map(
-  (table) => `to_regclass('public.${table}') is not null`,
+  (table) => `to_regclass('${table}') is not null`,
 ).join(" and ")}) as ready`;
 
 let schemaReady: Promise<void> | undefined;

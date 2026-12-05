@@ -4,6 +4,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
+import { SUPABASE_CA_CERTS } from "../db/supabase-ca.ts";
 
 const MIGRATION_LOCK = 20261204;
 
@@ -33,21 +34,31 @@ try {
   process.exit(1);
 }
 
-// Hosted providers (Supabase, Neon, and the rest) refuse plaintext connections,
-// so TLS has to be explicit when the connection string does not already ask for
-// it. A database on this machine stays plaintext.
+// Certificates are always verified: Supabase signs with its own root CA, which is
+// pinned from db/supabase-ca.ts, and anything else verifies against the system
+// trust store. A database on this machine stays plaintext.
 const isLocalHost = ["0.0.0.0", "127.0.0.1", "::1", "localhost"].includes(hostname);
+const isSupabaseHost =
+  hostname.endsWith(".supabase.co") ||
+  hostname.endsWith(".supabase.com") ||
+  hostname.endsWith(".pooler.supabase.com");
 const asksForSsl = connectionString.includes("sslmode=");
-const needsSsl = !isLocalHost && !asksForSsl;
+const ssl = isLocalHost
+  ? undefined
+  : isSupabaseHost
+    ? { ca: [...SUPABASE_CA_CERTS], rejectUnauthorized: true }
+    : asksForSsl
+      ? undefined
+      : { rejectUnauthorized: true };
 
 const client = new Client({
   connectionString,
   connectionTimeoutMillis: 10_000,
   query_timeout: 30_000,
-  ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  ...(ssl ? { ssl } : {}),
 });
 
-console.log(`db-migrate: connecting to ${hostname}:${port} (tls ${needsSsl || asksForSsl ? "on" : "off"})`);
+console.log(`db-migrate: connecting to ${hostname}:${port} (tls ${ssl || asksForSsl ? "on, verified" : "off"})`);
 
 try {
   await client.connect();
