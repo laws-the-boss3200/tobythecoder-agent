@@ -6,7 +6,18 @@
  * same string on first use, so the migration and the runtime can never drift.
  * Change the schema here and nowhere else.
  */
-export const SCHEMA_SQL = `create table if not exists tasks (
+export const SCHEMA_SQL = `-- Chat sessions saved by the web chat. One row per eve session the user starts.
+create table if not exists chat_sessions (
+  id text primary key,
+  title text not null,
+  user_email text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists chat_sessions_user_created_idx
+  on chat_sessions (user_email, created_at desc);
+
+create table if not exists tasks (
   id text primary key,
   session_id text,
   user_email text not null,
@@ -65,6 +76,7 @@ create table if not exists receipts (
   created_at timestamptz not null default now()
 );
 
+alter table chat_sessions enable row level security;
 alter table tasks enable row level security;
 alter table task_events enable row level security;
 alter table test_runs enable row level security;
@@ -72,5 +84,15 @@ alter table receipts enable row level security;
 
 comment on table receipts is 'Share token is random and unguessable; revoking a receipt link deletes the share token.';`;
 
-/** The tables every receipt read depends on. Used by the readiness probe. */
-export const SCHEMA_TABLES = ["tasks", "task_events", "test_runs", "receipts"] as const;
+/**
+ * Every table this app reads or writes. The readiness probe reports the schema
+ * as missing until all of them exist, so chat history cannot look healthy while
+ * its table is absent.
+ */
+export const SCHEMA_TABLES = [
+  "chat_sessions",
+  "tasks",
+  "task_events",
+  "test_runs",
+  "receipts",
+] as const;

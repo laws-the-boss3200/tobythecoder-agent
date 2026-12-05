@@ -6,6 +6,21 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: [
     "pv-4443ab363305-agent37-2cf6d7ce-275d-4471-b578-c8b058ea1ecc.freebuff.site",
   ],
+  // Baseline response hardening. No framing rule and no content security policy:
+  // the app is shown inside the hosted preview iframe, and a policy strict enough
+  // to matter here needs its own round of testing against the chat UI first.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
+    ];
+  },
   // The optional Postgres history route pulls in `pg`, whose Cloudflare socket
   // package ships conditional exports. Node's file tracing follows the default
   // condition and copies only `dist/empty.js`, so the Workers bundle cannot

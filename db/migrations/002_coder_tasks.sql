@@ -8,6 +8,17 @@
 -- GENERATED FILE. The definition lives in db/schema.ts and lib/db.ts imports it;
 -- change it there and run `pnpm db:schema` to write this file again.
 
+-- Chat sessions saved by the web chat. One row per eve session the user starts.
+create table if not exists chat_sessions (
+  id text primary key,
+  title text not null,
+  user_email text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists chat_sessions_user_created_idx
+  on chat_sessions (user_email, created_at desc);
+
 create table if not exists tasks (
   id text primary key,
   session_id text,
@@ -67,6 +78,7 @@ create table if not exists receipts (
   created_at timestamptz not null default now()
 );
 
+alter table chat_sessions enable row level security;
 alter table tasks enable row level security;
 alter table task_events enable row level security;
 alter table test_runs enable row level security;
