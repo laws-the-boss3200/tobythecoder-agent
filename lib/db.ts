@@ -18,15 +18,15 @@ const globalForDb = globalThis as typeof globalThis & {
   knowledgeForgePool?: Pool;
 };
 
+const LOCAL_HOSTS = new Set(["0.0.0.0", "127.0.0.1", "::1", "localhost"]);
+
 function sslOptions(connectionString: string): { ssl?: { rejectUnauthorized: boolean } } {
   try {
     const { hostname } = new URL(connectionString);
-    const isSupabase =
-      hostname.endsWith(".supabase.co") ||
-      hostname.endsWith(".supabase.com") ||
-      hostname.endsWith("pooler.supabase.com");
-    // Supabase refuses plaintext connections; ask for TLS when the URL does not.
-    return isSupabase && !connectionString.includes("sslmode=")
+    // Hosted providers (Supabase, Neon, and the rest) refuse plaintext
+    // connections; ask for TLS whenever the URL does not, unless it points at a
+    // database on this machine.
+    return !LOCAL_HOSTS.has(hostname) && !connectionString.includes("sslmode=")
       ? { ssl: { rejectUnauthorized: false } }
       : {};
   } catch {

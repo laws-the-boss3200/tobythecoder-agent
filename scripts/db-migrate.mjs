@@ -33,13 +33,12 @@ try {
   process.exit(1);
 }
 
-// Supabase refuses plaintext connections, so TLS has to be explicit when the
-// connection string does not already ask for it.
-const isSupabaseHost =
-  hostname.endsWith(".supabase.co") ||
-  hostname.endsWith(".supabase.com") ||
-  hostname.endsWith("pooler.supabase.com");
-const needsSsl = isSupabaseHost && !connectionString.includes("sslmode=");
+// Hosted providers (Supabase, Neon, and the rest) refuse plaintext connections,
+// so TLS has to be explicit when the connection string does not already ask for
+// it. A database on this machine stays plaintext.
+const isLocalHost = ["0.0.0.0", "127.0.0.1", "::1", "localhost"].includes(hostname);
+const asksForSsl = connectionString.includes("sslmode=");
+const needsSsl = !isLocalHost && !asksForSsl;
 
 const client = new Client({
   connectionString,
@@ -48,7 +47,7 @@ const client = new Client({
   ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
 });
 
-console.log(`db-migrate: connecting to ${hostname}:${port} (tls ${isSupabaseHost ? "on" : "off"})`);
+console.log(`db-migrate: connecting to ${hostname}:${port} (tls ${needsSsl || asksForSsl ? "on" : "off"})`);
 
 try {
   await client.connect();
