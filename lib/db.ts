@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema";
 import { SUPABASE_CA_CERTS } from "../db/supabase-ca";
+import * as httpDatabase from "./db-http";
 
 /**
  * Server-only Postgres access for the optional chat session history. Never
@@ -126,9 +127,12 @@ export type NewReceipt = {
   readonly verified: boolean;
 };
 
-/** Receipts and task history need DATABASE_URL; without it the feature stays off. */
+/**
+ * Receipts and task history need a database; without one the feature stays off.
+ * Workers reach it over HTTPS (lib/db-http.ts), Node runtimes over `pg`.
+ */
 export function isDatabaseEnabled(): boolean {
-  return Boolean(process.env.DATABASE_URL);
+  return Boolean(process.env.DATABASE_URL) || httpDatabase.prefersHttpDatabase();
 }
 
 // The schema is imported, not repeated: db/schema.ts is the one definition, and
@@ -144,6 +148,8 @@ let schemaReady: Promise<void> | undefined;
 
 /** Applies the task schema once per process, and only when the tables are missing. */
 export function ensureSchema(): Promise<void> {
+  if (httpDatabase.prefersHttpDatabase()) return httpDatabase.ensureSchema();
+
   schemaReady ??= (async () => {
     const pool = getPool();
     const { rows } = await pool.query<{ ready: boolean }>(READY_SQL);
@@ -162,6 +168,8 @@ export function ensureSchema(): Promise<void> {
 export async function createReceipt(
   input: NewReceipt,
 ): Promise<{ readonly shareToken: string; readonly taskId: string }> {
+  if (httpDatabase.prefersHttpDatabase()) return httpDatabase.createReceipt(input);
+
   await ensureSchema();
   // Verified means the tests in this run passed. No test run, or any failure, is
   // "Needs Attention" — a receipt may never claim more than the run proved.
@@ -228,6 +236,8 @@ export async function createReceipt(
 
 /** Reads one shared receipt by its token. Anything else about the task stays private. */
 export async function getReceiptByToken(token: string): Promise<Receipt | null> {
+  if (httpDatabase.prefersHttpDatabase()) return httpDatabase.getReceiptByToken(token);
+
   await ensureSchema();
   const { rows } = await getPool().query<{
     duration_seconds: number | null;
@@ -289,6 +299,8 @@ export async function checkDatabase(): Promise<{
   readonly error?: string;
   readonly schema: "missing" | "ready";
 }> {
+  if (httpDatabase.prefersHttpDatabase()) return httpDatabase.checkDatabase();
+
   if (!isDatabaseEnabled()) {
     return { database: "unreachable", error: "DATABASE_URL is not set", schema: "missing" };
   }
@@ -318,6 +330,8 @@ export async function saveChatSession(input: {
   readonly title: string;
   readonly userEmail: string | null;
 }): Promise<boolean> {
+  if (httpDatabase.prefersHttpDatabase()) return httpDatabase.saveChatSession(input);
+
   const { rowCount } = await getPool().query(
     `insert into chat_sessions (id, title, user_email)
      values ($1, $2, $3)
@@ -333,6 +347,8 @@ export async function listChatSessions(
   userEmail: string | null,
   limit = 20,
 ): Promise<ChatSessionRecord[]> {
+  if (httpDatabase.prefersHttpDatabase()) return httpDatabase.listChatSessions(userEmail, limit);
+
   const { rows } = await getPool().query<{
     created_at: Date;
     id: string;
