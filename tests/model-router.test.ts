@@ -25,6 +25,12 @@ const withStep = (step: LoopStep, route: StepRoute): RouteTable => ({
   [step]: route,
 });
 
+/** A catalog that lists one sizeable id, for tests that need a healthy read. */
+const healthyCatalog = (async () =>
+  new Response(JSON.stringify({ data: [{ id: "openai/gpt-5.1-thinking", context_window: 400000 }] }), {
+    status: 200,
+  })) as unknown as typeof fetch;
+
 /** Save and restore the two gateway credentials a keyless test removes. */
 const gatewayEnv = () => ({
   AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY,
@@ -211,6 +217,10 @@ test("a stalled catalog read is abandoned quickly and reported", async () => {
   };
 
   try {
+    // A good read first, so this starts from outside any outage.
+    await gatewayUsableModels({ fetch: healthyCatalog, ttlMs: 0 });
+    warnings.length = 0;
+
     const stalled = (() => new Promise<never>(() => {})) as unknown as typeof fetch;
     const started = Date.now();
     const result = await gatewayUsableModels({ fetch: stalled, timeoutMs: 50 });
@@ -219,6 +229,36 @@ test("a stalled catalog read is abandoned quickly and reported", async () => {
     assert.ok(Date.now() - started < 2000, "the catalog read must give up, not wait on the network");
     assert.equal(warnings.length, 1, "a failed read is logged, not swallowed");
     assert.match(warnings[0], /could not read the gateway catalog/);
+  } finally {
+    console.warn = originalWarn;
+    restoreGatewayEnv(saved);
+  }
+});
+
+test("a stretch of catalog failures is reported once, not once per call", async () => {
+  const saved = gatewayEnv();
+  process.env.AI_GATEWAY_API_KEY = "test-credential";
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (message?: unknown) => {
+    warnings.push(String(message));
+  };
+
+  const refused = (async () => new Response("nope", { status: 503 })) as unknown as typeof fetch;
+
+  try {
+    await gatewayUsableModels({ fetch: healthyCatalog, ttlMs: 0 });
+    warnings.length = 0;
+
+    // Selection asks before every model call, so one outage is asked about many times.
+    for (let call = 0; call < 5; call += 1) await gatewayUsableModels({ fetch: refused, ttlMs: 0 });
+    assert.equal(warnings.length, 1, "one outage is one line, however many calls hit it");
+
+    // A good read ends the outage, so the next one is news again.
+    await gatewayUsableModels({ fetch: healthyCatalog, ttlMs: 0 });
+    assert.equal(warnings.length, 1, "recovering does not add a line");
+    await gatewayUsableModels({ fetch: refused, ttlMs: 0 });
+    assert.equal(warnings.length, 2, "a new outage after a recovery is reported");
   } finally {
     console.warn = originalWarn;
     restoreGatewayEnv(saved);

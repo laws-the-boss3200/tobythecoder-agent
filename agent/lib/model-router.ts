@@ -275,8 +275,16 @@ export const CATALOG_TIMEOUT_MS = 5_000;
 /** The catalog changes slowly; one read per isolate is enough to catch a dropped id. */
 const CATALOG_TTL_MS = 10 * 60 * 1000;
 
-/** A failed read pins turns to the default model, so say so instead of going quiet. */
-function warnCatalog(detail: string): void {
+/**
+ * A failed read pins turns to the default model, so say so instead of going quiet.
+ * Selection runs before every model call, so an outage would otherwise repeat the
+ * same line once per call; the first failure of a stretch reports it and the rest
+ * stay quiet until a read succeeds.
+ */
+let catalogOutage = false;
+function noteCatalogOutage(detail: string): void {
+  if (catalogOutage) return;
+  catalogOutage = true;
   console.warn(`[model-router] ${detail}; steps keep the default model until the catalog reads again.`);
 }
 
@@ -297,7 +305,7 @@ export async function gatewayUsableModels(
 
   const credential = process.env.AI_GATEWAY_API_KEY?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim();
   if (!credential) {
-    warnCatalog("no gateway credential, so the model catalog cannot be read");
+    noteCatalogOutage("no gateway credential, so the model catalog cannot be read");
     return null;
   }
 
@@ -308,7 +316,7 @@ export async function gatewayUsableModels(
       options.timeoutMs ?? CATALOG_TIMEOUT_MS,
     );
     if (!response.ok) {
-      warnCatalog(`the gateway catalog answered ${response.status}`);
+      noteCatalogOutage(`the gateway catalog answered ${response.status}`);
       return null;
     }
 
@@ -321,15 +329,17 @@ export async function gatewayUsableModels(
     }
 
     if (ids.size === 0) {
-      warnCatalog("the gateway catalog listed no model with a context window");
+      noteCatalogOutage("the gateway catalog listed no model with a context window");
       return null;
     }
 
+    // A good read ends the outage, so a later one reports itself again.
+    catalogOutage = false;
     if (ttlMs > 0) catalogCache = { ids, expiresAt: now + ttlMs };
 
     return ids;
   } catch (error) {
-    warnCatalog(`could not read the gateway catalog (${error instanceof Error ? error.message : String(error)})`);
+    noteCatalogOutage(`could not read the gateway catalog (${error instanceof Error ? error.message : String(error)})`);
     return null;
   }
 }
