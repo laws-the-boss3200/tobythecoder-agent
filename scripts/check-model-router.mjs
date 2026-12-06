@@ -45,7 +45,6 @@ const candidates =
         ...new Set([
           routesFile.defaultModel,
           ...Object.values(routesFile.steps).flatMap((route) => route.models),
-          ...routesFile.fallback.models,
         ]),
       ];
 

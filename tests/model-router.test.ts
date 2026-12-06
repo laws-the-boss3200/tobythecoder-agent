@@ -6,16 +6,13 @@ import {
   LOOP_STEPS,
   MissingGatewayKeyError,
   ModelRejectedError,
-  RouterError,
   StepTimeoutError,
   isModelRejection,
   nextVerifiedModels,
-  generateForStep,
   probeModel,
   routeForStep,
   safeModelForStep,
   unverifiedModels,
-  type Generate,
   type LoopStep,
   type RouteTable,
   type StepRoute,
@@ -39,126 +36,18 @@ const restoreGatewayEnv = (saved: ReturnType<typeof gatewayEnv>): void => {
   }
 };
 
-test("routes every loop step to the model its config names first", async () => {
+test("each loop step resolves to the first proven id on its own route", () => {
   for (const step of LOOP_STEPS) {
-    const calls: string[] = [];
-    const mockGateway: Generate = async ({ model }) => {
-      calls.push(model);
-      return { text: `answer for ${step}` };
-    };
+    const route = routeForStep(step);
+    const expected = route.models.find((id) => routesFile.verifiedModels.includes(id)) ?? routesFile.defaultModel;
 
-    const result = await generateForStep({ step, prompt: "anything", generate: mockGateway });
-    const expected = routesFile.steps[step].models[0];
-
-    assert.deepEqual(calls, [expected], `step "${step}" should call ${expected}`);
-    assert.equal(result.model, expected);
-    assert.equal(result.text, `answer for ${step}`);
-    assert.deepEqual(result.attempts.map((attempt) => attempt.outcome), ["ok"]);
+    assert.deepEqual(route, routesFile.steps[step], `step "${step}" should use its own route`);
+    assert.equal(safeModelForStep(step), expected, `step "${step}" should run on ${expected}`);
   }
 });
 
-test("a step name outside the loop uses the fallback route", async () => {
-  const calls: string[] = [];
-  const mockGateway: Generate = async ({ model }) => {
-    calls.push(model);
-    return { text: "ok" };
-  };
-
-  await generateForStep({ step: "ship it", prompt: "anything", generate: mockGateway });
-
-  assert.deepEqual(calls, [routesFile.fallback.models[0]]);
-  assert.equal(routeForStep("ship it").models[0], routesFile.fallback.models[0]);
-});
-
-test("falls back to the next model when a model errors", async () => {
-  const route = routesFile.steps.build;
-  const [primary, backup] = route.models;
-  const calls: string[] = [];
-  const mockGateway: Generate = async ({ model }) => {
-    calls.push(model);
-    if (model === primary) throw new Error("gateway answered 503");
-    return { text: "here is the code" };
-  };
-
-  const result = await generateForStep({ step: "build", prompt: "write it", generate: mockGateway });
-
-  assert.deepEqual(calls, [primary, backup]);
-  assert.equal(result.model, backup);
-  assert.equal(result.text, "here is the code");
-  assert.deepEqual(result.attempts, [
-    { model: primary, outcome: "error", detail: "gateway answered 503" },
-    { model: backup, outcome: "ok" },
-  ]);
-});
-
-test("falls back to the next model when a model times out", async () => {
-  const routes = withStep("fix", { models: ["slow/model", "quick/model"], timeoutMs: 20 });
-  let slowSignal: AbortSignal | undefined;
-  const mockGateway: Generate = async ({ model, signal }) => {
-    if (model === "slow/model") {
-      slowSignal = signal;
-      return new Promise<{ text: string }>(() => {}); // never answers
-    }
-    return { text: "the bug is gone" };
-  };
-
-  const result = await generateForStep({ step: "fix", prompt: "fix it", generate: mockGateway, routes });
-
-  assert.equal(result.attempts[0].model, "slow/model");
-  assert.equal(result.attempts[0].outcome, "timeout");
-  assert.match(result.attempts[0].detail ?? "", /20ms/);
-  assert.equal(slowSignal?.aborted, true, "the timed-out call is aborted, not just ignored");
-  assert.equal(result.model, "quick/model");
-  assert.equal(result.text, "the bug is gone");
-});
-
-test("falls back when a model answers with no text", async () => {
-  const route = routesFile.steps.test;
-  const mockGateway: Generate = async ({ model }) => ({
-    text: model === route.models[0] ? "   " : "tests added",
-  });
-
-  const result = await generateForStep({ step: "test", prompt: "test it", generate: mockGateway });
-
-  assert.deepEqual(result.attempts.map((attempt) => attempt.outcome), ["error", "ok"]);
-  assert.equal(result.model, route.models[1]);
-});
-
-test("reports every attempt when the whole route fails", async () => {
-  const route = routesFile.steps.plan;
-  const mockGateway: Generate = async ({ model }) => {
-    throw new Error(`dead: ${model}`);
-  };
-
-  await assert.rejects(
-    () => generateForStep({ step: "plan", prompt: "plan it", generate: mockGateway }),
-    (error: unknown) => {
-      assert.ok(error instanceof RouterError);
-      assert.equal(error.step, "plan");
-      assert.deepEqual(
-        error.attempts.map((attempt) => attempt.model),
-        route.models,
-      );
-      assert.deepEqual(
-        error.attempts.map((attempt) => attempt.outcome),
-        route.models.map(() => "error"),
-      );
-      assert.match(error.message, /every model on the plan route failed/);
-      return true;
-    },
-  );
-});
-
-test("the live path refuses to run without a gateway credential", async () => {
-  const saved = gatewayEnv();
-  delete process.env.AI_GATEWAY_API_KEY;
-  delete process.env.VERCEL_OIDC_TOKEN;
-
-  try {
-    await assert.rejects(() => generateForStep({ step: "deliver", prompt: "ship it" }), MissingGatewayKeyError);
-  } finally {
-    restoreGatewayEnv(saved);
-  }
+test("a step name outside the loop uses the default model", () => {
+  assert.equal(safeModelForStep("ship it"), routesFile.defaultModel);
 });
 
 test("a probe proves one id on its own and never falls back", async () => {
@@ -266,10 +155,7 @@ test("a step with no verified candidate keeps the working default", () => {
 });
 
 test("the unproven ids are exactly the configured ids outside verifiedModels", () => {
-  const configured = new Set<string>([
-    ...LOOP_STEPS.flatMap((step) => routesFile.steps[step].models),
-    ...routesFile.fallback.models,
-  ]);
+  const configured = new Set<string>(LOOP_STEPS.flatMap((step) => routesFile.steps[step].models));
   const unverified = unverifiedModels();
 
   for (const id of unverified) {
@@ -298,4 +184,5 @@ test("the config file covers all seven steps", () => {
     [...LOOP_STEPS].sort(),
     "the config routes exactly the seven loop steps",
   );
+  assert.equal("fallback" in routesFile, false, "there is no fallback route to walk any more");
 });

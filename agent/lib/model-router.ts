@@ -3,16 +3,16 @@ import type { LanguageModel } from "ai";
 import routesFile from "./model-routes.json" with { type: "json" };
 
 /**
- * The model router for the loop in `agent/instructions.md`. Each step gets its
- * own model from `model-routes.json`, and the next model on the route is tried
- * when a call errors, times out, or answers with nothing.
+ * The model router for the loop in `agent/instructions.md`. Each step runs on
+ * the first model its route in `model-routes.json` lists that has answered on
+ * the live gateway.
  *
  * Only ids in `verifiedModels` may run an agent turn: an id nobody has proven on
  * the live gateway would otherwise replace the working default. The remaining
  * ids stay on their routes as candidates for `scripts/check-model-router.mjs`.
  */
 
-/** The seven loop steps, in order. A step name outside this list uses the fallback route. */
+/** The seven loop steps, in order. A step name outside this list uses the default model. */
 export const LOOP_STEPS = [
   "understand",
   "plan",
@@ -38,24 +38,6 @@ export interface GenerateCall {
   model: string;
   prompt: string;
   signal?: AbortSignal;
-}
-
-/** One gateway call. The tests pass a mock here instead of the real gateway. */
-export type Generate = (call: GenerateCall) => Promise<{ text: string }>;
-
-export type AttemptOutcome = "ok" | "error" | "timeout";
-
-export interface RouteAttempt {
-  model: string;
-  outcome: AttemptOutcome;
-  detail?: string;
-}
-
-export interface RouteResult {
-  step: string;
-  model: string;
-  text: string;
-  attempts: RouteAttempt[];
 }
 
 /**
@@ -150,29 +132,8 @@ export class StepTimeoutError extends Error {
   }
 }
 
-/** Every model on the route failed; `attempts` says what each one did. */
-export class RouterError extends Error {
-  readonly step: string;
-  readonly attempts: readonly RouteAttempt[];
-
-  constructor(step: string, attempts: readonly RouteAttempt[]) {
-    super(
-      `every model on the ${step} route failed: ` +
-        attempts
-          .map((attempt) => `${attempt.model} (${attempt.outcome}${attempt.detail ? `: ${attempt.detail}` : ""})`)
-          .join(", "),
-    );
-    this.name = "RouterError";
-    this.step = step;
-    this.attempts = attempts;
-  }
-}
-
-const describe = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 interface RouterConfig {
   routes: RouteTable;
-  fallback: StepRoute;
   verifiedModels: readonly string[];
   defaultModel: string;
 }
@@ -190,11 +151,6 @@ function readConfig(): RouterConfig {
     }
   }
 
-  const fallback = routesFile.fallback as unknown as StepRoute;
-  if (!fallback?.models?.length) {
-    throw new Error("model-routes.json has no fallback route");
-  }
-
   const verifiedModels = routesFile.verifiedModels as unknown as readonly string[];
   if (!Array.isArray(verifiedModels) || verifiedModels.length === 0) {
     throw new Error("model-routes.json needs a non-empty verifiedModels list");
@@ -205,19 +161,18 @@ function readConfig(): RouterConfig {
     throw new Error("model-routes.json defaultModel must be one of verifiedModels");
   }
 
-  return { routes: steps as unknown as RouteTable, fallback, verifiedModels, defaultModel };
+  return { routes: steps as unknown as RouteTable, verifiedModels, defaultModel };
 }
 
 const config = readConfig();
 
-/** The route for one step, or the fallback route for a name that is not in the loop. */
-export function routeForStep(step: string, routes: RouteTable = config.routes): StepRoute {
-  const route = (LOOP_STEPS as readonly string[]).includes(step)
-    ? routes[step as LoopStep]
-    : undefined;
-
-  return route?.models?.length ? route : config.fallback;
+/** The route for one loop step. The `loop_step` tool's schema only accepts these names. */
+export function routeForStep(step: LoopStep, routes: RouteTable = config.routes): StepRoute {
+  return routes[step];
 }
+
+const isLoopStepName = (step: string): step is LoopStep =>
+  (LOOP_STEPS as readonly string[]).includes(step);
 
 /**
  * The model an agent turn actually runs on: the step's first candidate that has
@@ -230,7 +185,9 @@ export function safeModelForStep(
   verifiedModels: readonly string[] = config.verifiedModels,
   defaultModel: string = config.defaultModel,
 ): string {
-  const proven = routeForStep(step, routes).models.find((model) => verifiedModels.includes(model));
+  const proven = isLoopStepName(step)
+    ? routeForStep(step, routes).models.find((model) => verifiedModels.includes(model))
+    : undefined;
 
   return proven ?? defaultModel;
 }
@@ -243,9 +200,6 @@ export function unverifiedModels(routes: RouteTable = config.routes): string[] {
     for (const model of routes[step].models) {
       if (!config.verifiedModels.includes(model)) ids.add(model);
     }
-  }
-  for (const model of config.fallback.models) {
-    if (!config.verifiedModels.includes(model)) ids.add(model);
   }
 
   return [...ids];
@@ -316,46 +270,4 @@ async function gatewayGenerate({ model, prompt, signal }: GenerateCall): Promise
   });
 
   return { text: result.text };
-}
-
-/**
- * Runs one loop step on its route: the first model that answers wins, and every
- * error, timeout or empty answer moves to the next model. Throws RouterError
- * once the whole route is spent.
- */
-export async function generateForStep(input: {
-  step: string;
-  prompt: string;
-  generate?: Generate;
-  routes?: RouteTable;
-}): Promise<RouteResult> {
-  const route = routeForStep(input.step, input.routes);
-  const call = input.generate ?? gatewayGenerate;
-
-  // Fail before the first call rather than walking the route with no credentials.
-  if (!input.generate && !hasGatewayCredentials()) throw new MissingGatewayKeyError();
-
-  const attempts: RouteAttempt[] = [];
-
-  for (const model of route.models) {
-    try {
-      const { text } = await withTimeout(
-        (signal) => call({ model, prompt: input.prompt, signal }),
-        route.timeoutMs,
-      );
-
-      if (typeof text !== "string" || text.trim() === "") throw new Error("the model answered with no text");
-
-      attempts.push({ model, outcome: "ok" });
-      return { step: input.step, model, text, attempts };
-    } catch (error) {
-      attempts.push({
-        model,
-        outcome: error instanceof StepTimeoutError ? "timeout" : "error",
-        detail: describe(error),
-      });
-    }
-  }
-
-  throw new RouterError(input.step, attempts);
 }
