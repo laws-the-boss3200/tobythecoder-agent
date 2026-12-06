@@ -1,7 +1,13 @@
 // One-off: restore the Toby rows dumped from the shared 3twoconnect project
-// (artifacts/toby-dump.json, kept out of the repo) into the new dedicated project.
-// Runs against DATABASE_URL, which must already point at the new project with
-// search_path=toby, and requires the migrations to have been applied first.
+// into the new dedicated project. The dump holds exported rows, so it is not in
+// the repo; pass it explicitly on a fresh clone:
+//
+//   node --env-file=.env scripts/toby-restore.mjs path/to/toby-dump.json
+//   TOBY_DUMP=path/to/toby-dump.json node --env-file=.env scripts/toby-restore.mjs
+//
+// With neither, it falls back to artifacts/toby-dump.json, where the export was
+// originally written. Runs against DATABASE_URL, which must already point at the
+// new project with search_path=toby, and requires the migrations first.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
@@ -13,9 +19,26 @@ if (!connectionString) {
   process.exit(1);
 }
 
-const dumpPath = path.join(import.meta.dirname, "..", "artifacts", "toby-dump.json");
-const dump = JSON.parse(await readFile(dumpPath, "utf8"));
+const dumpPath = path.resolve(
+  process.argv[2] ??
+    process.env.TOBY_DUMP ??
+    path.join(import.meta.dirname, "..", "artifacts", "toby-dump.json"),
+);
+
+let dump;
+try {
+  dump = JSON.parse(await readFile(dumpPath, "utf8"));
+} catch (error) {
+  console.error(`restore: cannot read dump at ${dumpPath} (${error?.code ?? error})`);
+  console.error("restore: pass the path as the first argument or set TOBY_DUMP");
+  process.exit(1);
+}
+if (!dump?.tables) {
+  console.error(`restore: ${dumpPath} has no \"tables\" key; is it a Toby dump?`);
+  process.exit(1);
+}
 const tables = dump.tables;
+console.log(`restore: dump ${dumpPath}`);
 
 const url = new URL(connectionString);
 url.searchParams.delete("sslmode");
