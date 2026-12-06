@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import {
   MissingGatewayKeyError,
   PROBE_TIMEOUT_MS,
+  gatewayUsableModels,
   hasGatewayCredentials,
   isModelRejection,
   nextVerifiedModels,
@@ -41,30 +42,6 @@ import routesFile from "../agent/lib/model-routes.json" with { type: "json" };
 if (!hasGatewayCredentials()) {
   console.error("Neither AI_GATEWAY_API_KEY nor VERCEL_OIDC_TOKEN is set, so the live gateway cannot be called.");
   process.exit(1);
-}
-
-/** The catalog eve reads context windows from; an id missing here cannot run a turn. */
-const GATEWAY_MODELS_URL = "https://ai-gateway.vercel.sh/v1/models";
-
-/** Every id the gateway lists with a usable context window, and that window. */
-async function catalogContextWindows() {
-  const credential = process.env.AI_GATEWAY_API_KEY?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim();
-  const response = await fetch(GATEWAY_MODELS_URL, {
-    headers: { authorization: `Bearer ${credential}` },
-    signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`the gateway catalog answered ${response.status}`);
-
-  const body = await response.json();
-  const rows = Array.isArray(body?.data) ? body.data : [];
-  const windows = new Map();
-
-  for (const row of rows) {
-    const tokens = row?.context_window;
-    if (typeof row?.id === "string" && Number.isInteger(tokens) && tokens > 0) windows.set(row.id, tokens);
-  }
-
-  return windows;
 }
 
 const routesPath = fileURLToPath(new URL("../agent/lib/model-routes.json", import.meta.url));
@@ -79,11 +56,11 @@ const candidates =
         ]),
       ];
 
-let catalog;
-try {
-  catalog = await catalogContextWindows();
-} catch (error) {
-  console.error(`Cannot read the AI Gateway catalog, so no id can be proven: ${error instanceof Error ? error.message : error}`);
+// The same read the runtime gates its selection on, so the check cannot call an
+// id proven when the agent would refuse to run it.
+const catalog = await gatewayUsableModels();
+if (catalog === null) {
+  console.error("Cannot read the AI Gateway catalog, so no id can be proven.");
   process.exit(1);
 }
 

@@ -269,8 +269,16 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, timeoutM
 /** The catalog eve reads context windows from, so it can size a model before a turn starts. */
 const CATALOG_URL = "https://ai-gateway.vercel.sh/v1/models";
 
+/** A turn must not wait on this: a slow catalog gives up quickly and runs the default. */
+export const CATALOG_TIMEOUT_MS = 5_000;
+
 /** The catalog changes slowly; one read per isolate is enough to catch a dropped id. */
 const CATALOG_TTL_MS = 10 * 60 * 1000;
+
+/** A failed read pins turns to the default model, so say so instead of going quiet. */
+function warnCatalog(detail: string): void {
+  console.warn(`[model-router] ${detail}; steps keep the default model until the catalog reads again.`);
+}
 
 let catalogCache: { ids: ReadonlySet<string>; expiresAt: number } | null = null;
 
@@ -288,15 +296,21 @@ export async function gatewayUsableModels(
   if (catalogCache !== null && now < catalogCache.expiresAt) return catalogCache.ids;
 
   const credential = process.env.AI_GATEWAY_API_KEY?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim();
-  if (!credential) return null;
+  if (!credential) {
+    warnCatalog("no gateway credential, so the model catalog cannot be read");
+    return null;
+  }
 
   try {
     const call = options.fetch ?? fetch;
     const response = await withTimeout(
       (signal) => call(CATALOG_URL, { headers: { authorization: `Bearer ${credential}` }, signal }),
-      options.timeoutMs ?? PROBE_TIMEOUT_MS,
+      options.timeoutMs ?? CATALOG_TIMEOUT_MS,
     );
-    if (!response.ok) return null;
+    if (!response.ok) {
+      warnCatalog(`the gateway catalog answered ${response.status}`);
+      return null;
+    }
 
     const body = (await response.json()) as { data?: Array<{ id?: unknown; context_window?: unknown }> };
     const ids = new Set<string>();
@@ -306,11 +320,16 @@ export async function gatewayUsableModels(
       if (typeof row.id === "string" && Number.isInteger(tokens) && (tokens as number) > 0) ids.add(row.id);
     }
 
-    if (ids.size === 0) return null;
+    if (ids.size === 0) {
+      warnCatalog("the gateway catalog listed no model with a context window");
+      return null;
+    }
+
     if (ttlMs > 0) catalogCache = { ids, expiresAt: now + ttlMs };
 
     return ids;
-  } catch {
+  } catch (error) {
+    warnCatalog(`could not read the gateway catalog (${error instanceof Error ? error.message : String(error)})`);
     return null;
   }
 }

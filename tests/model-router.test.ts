@@ -201,6 +201,30 @@ test("the catalog gate keeps only ids with a context window and never throws", a
   }
 });
 
+test("a stalled catalog read is abandoned quickly and reported", async () => {
+  const saved = gatewayEnv();
+  process.env.AI_GATEWAY_API_KEY = "test-credential";
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (message?: unknown) => {
+    warnings.push(String(message));
+  };
+
+  try {
+    const stalled = (() => new Promise<never>(() => {})) as unknown as typeof fetch;
+    const started = Date.now();
+    const result = await gatewayUsableModels({ fetch: stalled, timeoutMs: 50 });
+
+    assert.equal(result, null, "a read that never answers proves nothing");
+    assert.ok(Date.now() - started < 2000, "the catalog read must give up, not wait on the network");
+    assert.equal(warnings.length, 1, "a failed read is logged, not swallowed");
+    assert.match(warnings[0], /could not read the gateway catalog/);
+  } finally {
+    console.warn = originalWarn;
+    restoreGatewayEnv(saved);
+  }
+});
+
 test("a step with no verified candidate keeps the working default", () => {
   const routes = withStep("test", { models: ["anthropic/claude-sonnet-4.5"], timeoutMs: 1000 });
 
