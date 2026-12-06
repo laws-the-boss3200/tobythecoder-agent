@@ -22,6 +22,15 @@ type RpcConfig = {
   readonly url: string;
 };
 
+/**
+ * `DB_TRANSPORT=http|pg` from the environment, or null when unset or not one of
+ * those: an unrecognised value never picks a transport, it only falls back.
+ */
+function transportSetting(): "http" | "pg" | null {
+  const setting = process.env.DB_TRANSPORT?.trim().toLowerCase();
+  return setting === "http" || setting === "pg" ? setting : null;
+}
+
 /** Cloudflare's runtime reports itself this way, on the edge and in workerd. */
 export function isWorkersRuntime(): boolean {
   return (
@@ -39,9 +48,14 @@ function configuration(): RpcConfig | null {
   return { key, token, url };
 }
 
-/** Configured, and running somewhere that cannot open a TLS Postgres socket. */
+/**
+ * Configured, and told to use the Data API. DB_TRANSPORT=http asks for it on any
+ * runtime; unset keeps the default, a Worker somewhere that cannot open a TLS
+ * Postgres socket.
+ */
 export function prefersHttpDatabase(): boolean {
-  return isWorkersRuntime() && configuration() !== null;
+  const transport = transportSetting() ?? (isWorkersRuntime() ? "http" : "pg");
+  return transport === "http" && configuration() !== null;
 }
 
 function failure(message: string, code?: string): Error {
