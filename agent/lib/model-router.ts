@@ -37,7 +37,7 @@ export type RouteTable = Readonly<Record<LoopStep, StepRoute>>;
 export interface GenerateCall {
   model: string;
   prompt: string;
-  signal: AbortSignal;
+  signal?: AbortSignal;
 }
 
 /** One gateway call. The tests pass a mock here instead of the real gateway. */
@@ -58,14 +58,26 @@ export interface RouteResult {
   attempts: RouteAttempt[];
 }
 
-/** Raised before any network call when the router has no key to reach the gateway with. */
+/**
+ * Credentials that reach the AI Gateway: an explicit key, or the Vercel OIDC
+ * token `eve link` pulls into `.env.local`.
+ */
+export const GATEWAY_CREDENTIALS = ["AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"] as const;
+
+/** True when a real gateway call has a credential to use. */
+export function hasGatewayCredentials(): boolean {
+  return GATEWAY_CREDENTIALS.some((name) => Boolean(process.env[name]?.trim()));
+}
+
+/** Raised before any network call when the router has no credential to reach the gateway with. */
 export class MissingGatewayKeyError extends Error {
-  readonly variable = "AI_GATEWAY_API_KEY";
+  readonly variables = GATEWAY_CREDENTIALS;
 
   constructor() {
     super(
-      "AI_GATEWAY_API_KEY is not set, so the live gateway cannot be called. " +
-        "Set it to a Vercel AI Gateway key; the router tests inject a mock gateway and need no key.",
+      `Neither ${GATEWAY_CREDENTIALS.join(" nor ")} is set, so the live gateway cannot be called. ` +
+        "Run `eve link` to pull a Vercel OIDC token, or set AI_GATEWAY_API_KEY; " +
+        "the router tests inject a mock gateway and need no credential.",
     );
     this.name = "MissingGatewayKeyError";
   }
@@ -183,6 +195,23 @@ export function unverifiedModels(routes: RouteTable = config.routes): string[] {
   return [...ids];
 }
 
+/**
+ * One real call to exactly `model`, with no fallback and no alternate, so an
+ * answer proves that id itself. A step that only got an answer from a
+ * neighbour on its route says nothing about the id under test.
+ */
+export async function probeModel(
+  model: string,
+  prompt = "Reply with the single word ready.",
+): Promise<{ model: string; text: string }> {
+  if (!hasGatewayCredentials()) throw new MissingGatewayKeyError();
+
+  const { text } = await gatewayGenerate({ model, prompt });
+  if (text.trim() === "") throw new Error("the model answered with no text");
+
+  return { model, text };
+}
+
 async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, timeoutMs: number): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -203,7 +232,7 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, timeoutM
 }
 
 async function gatewayGenerate({ model, prompt, signal }: GenerateCall): Promise<{ text: string }> {
-  if (!process.env.AI_GATEWAY_API_KEY) throw new MissingGatewayKeyError();
+  if (!hasGatewayCredentials()) throw new MissingGatewayKeyError();
 
   const { generateText } = await import("ai");
   // Ids live in model-routes.json, so the gateway accepts or rejects them at call
@@ -232,7 +261,7 @@ export async function generateForStep(input: {
   const call = input.generate ?? gatewayGenerate;
 
   // Fail before the first call rather than walking the route with no credentials.
-  if (!input.generate && !process.env.AI_GATEWAY_API_KEY) throw new MissingGatewayKeyError();
+  if (!input.generate && !hasGatewayCredentials()) throw new MissingGatewayKeyError();
 
   const attempts: RouteAttempt[] = [];
 

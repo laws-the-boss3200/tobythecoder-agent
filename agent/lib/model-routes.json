@@ -2,7 +2,7 @@
   "$comment": "Which Vercel AI Gateway model each step of the loop in agent/instructions.md uses. models is tried in order: the next one is used when a call errors, times out, or comes back empty. timeoutMs bounds one attempt. Model ids are gateway ids, so the gateway validates them at call time.",
   "$verified": "Only ids in verifiedModels may run an agent turn. Every other id is a candidate: scripts/check-model-router.mjs has to answer with it on the live gateway before it gets added here, because a wrong id would otherwise replace the working defaultModel.",
   "defaultModel": "openai/gpt-5.1-codex",
-  "verifiedModels": ["openai/gpt-5.1-codex"],
+  "verifiedModels": ["openai/gpt-5.1-codex", "openai/gpt-5-mini", "openai/gpt-5.1"],
   "steps": {
     "understand": {
       "models": ["openai/gpt-5-mini", "openai/gpt-5.1"],

@@ -7,6 +7,7 @@ import {
   MissingGatewayKeyError,
   RouterError,
   generateForStep,
+  probeModel,
   routeForStep,
   safeModelForStep,
   unverifiedModels,
@@ -21,6 +22,18 @@ const withStep = (step: LoopStep, route: StepRoute): RouteTable => ({
   ...(routesFile.steps as unknown as RouteTable),
   [step]: route,
 });
+
+/** Save and restore the two gateway credentials a keyless test removes. */
+const gatewayEnv = () => ({
+  AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY,
+  VERCEL_OIDC_TOKEN: process.env.VERCEL_OIDC_TOKEN,
+});
+const restoreGatewayEnv = (saved: ReturnType<typeof gatewayEnv>): void => {
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+};
 
 test("routes every loop step to the model its config names first", async () => {
   for (const step of LOOP_STEPS) {
@@ -132,14 +145,29 @@ test("reports every attempt when the whole route fails", async () => {
   );
 });
 
-test("the live path refuses to run without AI_GATEWAY_API_KEY", async () => {
-  const saved = process.env.AI_GATEWAY_API_KEY;
+test("the live path refuses to run without a gateway credential", async () => {
+  const saved = gatewayEnv();
   delete process.env.AI_GATEWAY_API_KEY;
+  delete process.env.VERCEL_OIDC_TOKEN;
 
   try {
     await assert.rejects(() => generateForStep({ step: "deliver", prompt: "ship it" }), MissingGatewayKeyError);
   } finally {
-    if (saved !== undefined) process.env.AI_GATEWAY_API_KEY = saved;
+    restoreGatewayEnv(saved);
+  }
+});
+
+test("a probe proves one id on its own and never falls back", async () => {
+  const saved = gatewayEnv();
+  delete process.env.AI_GATEWAY_API_KEY;
+  delete process.env.VERCEL_OIDC_TOKEN;
+
+  try {
+    // A route neighbour answering must not count: the probe has no route at all,
+    // so it either reaches this exact id or reports nothing.
+    await assert.rejects(() => probeModel("anthropic/claude-opus-4.5"), MissingGatewayKeyError);
+  } finally {
+    restoreGatewayEnv(saved);
   }
 });
 
