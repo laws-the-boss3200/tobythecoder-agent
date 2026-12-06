@@ -83,6 +83,62 @@ export class MissingGatewayKeyError extends Error {
   }
 }
 
+/** The gateway said this model id cannot be used, rather than that the call failed. */
+export class ModelRejectedError extends Error {
+  readonly model: string;
+  readonly statusCode?: number;
+
+  constructor(model: string, cause: unknown) {
+    super(`${model} cannot be used: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = "ModelRejectedError";
+    this.model = model;
+
+    const status = (cause as { statusCode?: unknown } | null | undefined)?.statusCode;
+    if (typeof status === "number") this.statusCode = status;
+  }
+}
+
+/**
+ * Statuses that answer the question "is this id usable": a refused model, a
+ * missing model, or a request the gateway will never accept for it. Everything
+ * else — timeouts, network errors, 429s, 5xx — says nothing about the id, so it
+ * must not erase an earlier proof.
+ */
+const REJECTION_STATUS = new Set([400, 402, 403, 404, 422]);
+
+/** True when the gateway rejected the id itself, not the attempt to reach it. */
+export function isModelRejection(error: unknown): boolean {
+  if (error instanceof ModelRejectedError) return true;
+
+  const status = (error as { statusCode?: unknown } | null | undefined)?.statusCode;
+  return typeof status === "number" && REJECTION_STATUS.has(status);
+}
+
+/**
+ * The verified list after one check run: an id keeps its earlier proof when the
+ * run could not reach it, loses it when the gateway rejected it, and is added
+ * when it answered. Ids the run never tested are untouched.
+ */
+export function nextVerifiedModels(input: {
+  previous: readonly string[];
+  tested: readonly string[];
+  answered: readonly string[];
+  unreachable: readonly string[];
+}): string[] {
+  const tested = new Set(input.tested);
+  const unreachable = new Set(input.unreachable);
+  const verified = new Set(input.previous.filter((id) => !tested.has(id) || unreachable.has(id)));
+
+  for (const id of input.answered) verified.add(id);
+
+  // Keep the order the file already uses, so one run cannot churn it; ids the
+  // file has never listed are appended.
+  const known = input.previous.filter((id) => verified.has(id));
+  const added = [...verified].filter((id) => !known.includes(id));
+
+  return [...known, ...added];
+}
+
 /** One attempt ran past its route's timeoutMs and was abandoned. */
 export class StepTimeoutError extends Error {
   readonly timeoutMs: number;
@@ -195,18 +251,34 @@ export function unverifiedModels(routes: RouteTable = config.routes): string[] {
   return [...ids];
 }
 
+/** A one-word answer should not take a minute, and a hung probe must not stall the check. */
+export const PROBE_TIMEOUT_MS = 60_000;
+
+const PROBE_PROMPT = "Reply with the single word ready.";
+
 /**
  * One real call to exactly `model`, with no fallback and no alternate, so an
  * answer proves that id itself. A step that only got an answer from a
  * neighbour on its route says nothing about the id under test.
+ *
+ * Every probe is bounded: a call that hangs is abandoned with StepTimeoutError,
+ * and a refusal is raised as ModelRejectedError so the check can tell an
+ * unusable id from an unreachable one.
  */
 export async function probeModel(
   model: string,
-  prompt = "Reply with the single word ready.",
+  options: { prompt?: string; timeoutMs?: number } = {},
 ): Promise<{ model: string; text: string }> {
   if (!hasGatewayCredentials()) throw new MissingGatewayKeyError();
 
-  const { text } = await gatewayGenerate({ model, prompt });
+  const { text } = await withTimeout(
+    (signal) => gatewayGenerate({ model, prompt: options.prompt ?? PROBE_PROMPT, signal }),
+    options.timeoutMs ?? PROBE_TIMEOUT_MS,
+  ).catch((error: unknown) => {
+    if (isModelRejection(error)) throw new ModelRejectedError(model, error);
+    throw error;
+  });
+
   if (text.trim() === "") throw new Error("the model answered with no text");
 
   return { model, text };

@@ -5,7 +5,11 @@ import routesFile from "../agent/lib/model-routes.json" with { type: "json" };
 import {
   LOOP_STEPS,
   MissingGatewayKeyError,
+  ModelRejectedError,
   RouterError,
+  StepTimeoutError,
+  isModelRejection,
+  nextVerifiedModels,
   generateForStep,
   probeModel,
   routeForStep,
@@ -169,6 +173,55 @@ test("a probe proves one id on its own and never falls back", async () => {
   } finally {
     restoreGatewayEnv(saved);
   }
+});
+
+test("a refusal demotes an id while an unreachable gateway keeps its proof", () => {
+  const refusal = Object.assign(new Error("Free tier users do not have access to this model"), { statusCode: 403 });
+  const missing = Object.assign(new Error("Model not found"), { statusCode: 404 });
+  const outage = Object.assign(new Error("upstream error"), { statusCode: 502 });
+  const throttled = Object.assign(new Error("slow down"), { statusCode: 429 });
+  const network = new TypeError("fetch failed");
+
+  assert.equal(isModelRejection(refusal), true);
+  assert.equal(isModelRejection(missing), true);
+  assert.equal(isModelRejection(new ModelRejectedError("openai/gpt-5.1", refusal)), true);
+  assert.equal(isModelRejection(outage), false);
+  assert.equal(isModelRejection(throttled), false);
+  assert.equal(isModelRejection(network), false);
+  assert.equal(isModelRejection(new StepTimeoutError(1000)), false);
+});
+
+test("an unreachable id keeps its proof and a rejected one loses it", () => {
+  const previous = ["openai/gpt-5.1-codex", "openai/gpt-5-mini", "openai/gpt-5.1"];
+
+  // Full sweep: one answered, one timed out, one refused, one never tested.
+  assert.deepEqual(
+    nextVerifiedModels({
+      previous,
+      tested: ["openai/gpt-5.1-codex", "openai/gpt-5-mini", "openai/gpt-5.1"],
+      answered: ["openai/gpt-5.1-codex"],
+      unreachable: ["openai/gpt-5-mini"],
+    }),
+    ["openai/gpt-5.1-codex", "openai/gpt-5-mini"],
+    "the timeout must not erase gpt-5-mini, and the refusal must drop gpt-5.1",
+  );
+
+  // A named subset leaves ids it never tested alone.
+  assert.deepEqual(
+    nextVerifiedModels({
+      previous,
+      tested: ["openai/gpt-5.1"],
+      answered: [],
+      unreachable: [],
+    }),
+    ["openai/gpt-5.1-codex", "openai/gpt-5-mini"],
+  );
+
+  // A plain outage changes nothing at all.
+  assert.deepEqual(
+    nextVerifiedModels({ previous, tested: previous, answered: [], unreachable: previous }),
+    previous,
+  );
 });
 
 test("the runtime only ever selects an id proven on the live gateway", () => {
