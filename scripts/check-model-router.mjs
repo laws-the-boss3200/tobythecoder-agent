@@ -17,6 +17,13 @@
  * the gateway refuses the id (unknown model, no access): a timeout, a transport
  * error, a rate limit or a 5xx says nothing about the id, so the earlier proof
  * stays and the run reports the id as unreached.
+ *
+ * An answer is not enough to prove a model. eve sizes a model from the AI
+ * Gateway catalog's context window, so an id the catalog does not list cannot
+ * run an agent turn even when a direct call answers. Every id is checked
+ * against that catalog before it is probed, and a missing entry is a refusal:
+ * the id is never written, and one already in verifiedModels is dropped. If the
+ * catalog itself cannot be read, the run stops without writing anything.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -36,6 +43,30 @@ if (!hasGatewayCredentials()) {
   process.exit(1);
 }
 
+/** The catalog eve reads context windows from; an id missing here cannot run a turn. */
+const GATEWAY_MODELS_URL = "https://ai-gateway.vercel.sh/v1/models";
+
+/** Every id the gateway lists with a usable context window, and that window. */
+async function catalogContextWindows() {
+  const credential = process.env.AI_GATEWAY_API_KEY?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim();
+  const response = await fetch(GATEWAY_MODELS_URL, {
+    headers: { authorization: `Bearer ${credential}` },
+    signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`the gateway catalog answered ${response.status}`);
+
+  const body = await response.json();
+  const rows = Array.isArray(body?.data) ? body.data : [];
+  const windows = new Map();
+
+  for (const row of rows) {
+    const tokens = row?.context_window;
+    if (typeof row?.id === "string" && Number.isInteger(tokens) && tokens > 0) windows.set(row.id, tokens);
+  }
+
+  return windows;
+}
+
 const routesPath = fileURLToPath(new URL("../agent/lib/model-routes.json", import.meta.url));
 const asked = process.argv.slice(2);
 const candidates =
@@ -48,6 +79,14 @@ const candidates =
         ]),
       ];
 
+let catalog;
+try {
+  catalog = await catalogContextWindows();
+} catch (error) {
+  console.error(`Cannot read the AI Gateway catalog, so no id can be proven: ${error instanceof Error ? error.message : error}`);
+  process.exit(1);
+}
+
 const short = (text) => text.trim().replace(/\s+/g, " ").slice(0, 60);
 const answered = [];
 /** The gateway refused the id, so an earlier proof of it no longer holds. */
@@ -56,6 +95,14 @@ const rejected = [];
 const unreachable = [];
 
 for (const id of candidates) {
+  if (!catalog.has(id)) {
+    // A direct call may still answer, but eve cannot size an id the catalog
+    // omits, so it could never run a turn. Refusing here keeps it out of the file.
+    rejected.push(id);
+    console.log(`REJECT ${id} is not in the AI Gateway catalog (${catalog.size} listed ids), so eve cannot run it`);
+    continue;
+  }
+
   try {
     const { text } = await probeModel(id);
     answered.push(id);
@@ -86,8 +133,13 @@ const verified = nextVerifiedModels({
   unreachable,
 });
 
+// A proof is only worth keeping for an id the catalog lists: one it dropped is
+// as unrunnable as one it never listed.
+const unrunnable = verified.filter((id) => !catalog.has(id));
+const runnable = verified.filter((id) => catalog.has(id));
+
 const before = JSON.stringify(routesFile.verifiedModels);
-const after = JSON.stringify(verified);
+const after = JSON.stringify(runnable);
 
 if (before !== after) {
   // Rewrite only the array itself. Re-serialising the parsed file would reflow
@@ -96,12 +148,13 @@ if (before !== after) {
   const array = /("verifiedModels"\s*:\s*)\[[^\]]*\]/;
   if (!array.test(source)) throw new Error(`${routesPath} has no verifiedModels array to write`);
 
-  const rendered = verified.length === 0 ? "[]" : `[${verified.map((id) => JSON.stringify(id)).join(", ")}]`;
+  const rendered = runnable.length === 0 ? "[]" : `[${runnable.map((id) => JSON.stringify(id)).join(", ")}]`;
   writeFileSync(routesPath, source.replace(array, (_match, prefix) => `${prefix}${rendered}`));
 }
 
 console.log(`\nanswered ${answered.length}/${candidates.length} ids (probes bounded at ${PROBE_TIMEOUT_MS}ms)`);
 if (rejected.length > 0) console.log(`rejected: ${JSON.stringify(rejected)}`);
 if (unreachable.length > 0) console.log(`unreached, earlier proof kept: ${JSON.stringify(unreachable)}`);
+if (unrunnable.length > 0) console.log(`dropped, not in the catalog: ${JSON.stringify(unrunnable)}`);
 console.log(`verifiedModels: ${after}${before === after ? " (unchanged)" : " (written to model-routes.json)"}`);
-if (rejected.length > 0 || unreachable.length > 0) process.exitCode = 1;
+if (rejected.length > 0 || unreachable.length > 0 || unrunnable.length > 0) process.exitCode = 1;
