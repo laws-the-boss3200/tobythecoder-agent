@@ -7,6 +7,7 @@ import {
   MissingGatewayKeyError,
   ModelRejectedError,
   StepTimeoutError,
+  gatewayUsableModels,
   isModelRejection,
   nextVerifiedModels,
   probeModel,
@@ -143,6 +144,61 @@ test("a step moves to its own model once that id is verified", () => {
     "openai/gpt-5.1-codex",
     "an unverified first candidate must not replace the working default",
   );
+});
+
+test("an id eve cannot size falls back to the default for that turn", () => {
+  const routes = withStep("plan", {
+    models: ["openai/gpt-5.1-thinking", "openai/gpt-5.1-codex"],
+    timeoutMs: 1000,
+  });
+  const verified = ["openai/gpt-5.1-thinking", "openai/gpt-5.1-codex"];
+  const fallback = "openai/gpt-5.1-codex";
+
+  // The catalog has dropped the step's proven first choice, so eve would refuse
+  // to start the turn on it; the default runs this turn instead.
+  assert.equal(
+    safeModelForStep("plan", routes, verified, fallback, new Set([fallback])),
+    fallback,
+    "a proven id the catalog dropped must not reach the runtime",
+  );
+
+  // With nothing usable at all, the turn still runs on the default.
+  assert.equal(safeModelForStep("plan", routes, verified, fallback, new Set()), fallback);
+
+  // While the catalog lists it, the step keeps its own model.
+  assert.equal(safeModelForStep("plan", routes, verified, fallback, new Set(verified)), "openai/gpt-5.1-thinking");
+});
+
+test("the catalog gate keeps only ids with a context window and never throws", async () => {
+  const saved = gatewayEnv();
+  process.env.AI_GATEWAY_API_KEY = "test-credential";
+
+  try {
+    const listed = (async () =>
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: "openai/gpt-5.1-thinking", context_window: 400000 },
+            { id: "vendor/no-window" },
+            { id: "vendor/zero-window", context_window: 0 },
+          ],
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+
+    const usable = await gatewayUsableModels({ fetch: listed, ttlMs: 0 });
+    assert.deepEqual([...(usable ?? [])], ["openai/gpt-5.1-thinking"]);
+
+    const refused = (async () => new Response("nope", { status: 503 })) as unknown as typeof fetch;
+    assert.equal(await gatewayUsableModels({ fetch: refused, ttlMs: 0 }), null, "a failed read is unknown, not empty");
+
+    const offline = (async () => {
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+    assert.equal(await gatewayUsableModels({ fetch: offline, ttlMs: 0 }), null);
+  } finally {
+    restoreGatewayEnv(saved);
+  }
 });
 
 test("a step with no verified candidate keeps the working default", () => {

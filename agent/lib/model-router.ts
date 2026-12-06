@@ -176,17 +176,26 @@ const isLoopStepName = (step: string): step is LoopStep =>
 
 /**
  * The model an agent turn actually runs on: the step's first candidate that has
- * answered on the live gateway. A step with no proven candidate keeps the
- * working default, so an unverified id can never take over a turn.
+ * answered on the live gateway and that eve can size. A step with no such
+ * candidate keeps the working default, so neither an unverified id nor one the
+ * gateway catalog has dropped can take over a turn.
+ *
+ * `usable` is the catalog's evidence: eve refuses to start a turn on a model id
+ * it has no context window for, so an id that is proven but not in that set must
+ * give way to the default rather than fail the turn. Pass `undefined` when the
+ * catalog is unknown, which trusts the proofs alone.
  */
 export function safeModelForStep(
   step: string,
   routes: RouteTable = config.routes,
   verifiedModels: readonly string[] = config.verifiedModels,
   defaultModel: string = config.defaultModel,
+  usable?: ReadonlySet<string>,
 ): string {
   const proven = isLoopStepName(step)
-    ? routeForStep(step, routes).models.find((model) => verifiedModels.includes(model))
+    ? routeForStep(step, routes).models.find(
+        (model) => verifiedModels.includes(model) && (usable === undefined || usable.has(model)),
+      )
     : undefined;
 
   return proven ?? defaultModel;
@@ -254,6 +263,55 @@ async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, timeoutM
     ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/** The catalog eve reads context windows from, so it can size a model before a turn starts. */
+const CATALOG_URL = "https://ai-gateway.vercel.sh/v1/models";
+
+/** The catalog changes slowly; one read per isolate is enough to catch a dropped id. */
+const CATALOG_TTL_MS = 10 * 60 * 1000;
+
+let catalogCache: { ids: ReadonlySet<string>; expiresAt: number } | null = null;
+
+/**
+ * The model ids the gateway currently lists with a context window, which is what
+ * eve can size, or null when the catalog could not be read at all. Never throws:
+ * a selection problem must not become a turn failure.
+ */
+export async function gatewayUsableModels(
+  options: { fetch?: typeof fetch; timeoutMs?: number; ttlMs?: number } = {},
+): Promise<ReadonlySet<string> | null> {
+  const ttlMs = options.ttlMs ?? CATALOG_TTL_MS;
+  const now = Date.now();
+
+  if (catalogCache !== null && now < catalogCache.expiresAt) return catalogCache.ids;
+
+  const credential = process.env.AI_GATEWAY_API_KEY?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim();
+  if (!credential) return null;
+
+  try {
+    const call = options.fetch ?? fetch;
+    const response = await withTimeout(
+      (signal) => call(CATALOG_URL, { headers: { authorization: `Bearer ${credential}` }, signal }),
+      options.timeoutMs ?? PROBE_TIMEOUT_MS,
+    );
+    if (!response.ok) return null;
+
+    const body = (await response.json()) as { data?: Array<{ id?: unknown; context_window?: unknown }> };
+    const ids = new Set<string>();
+
+    for (const row of Array.isArray(body?.data) ? body.data : []) {
+      const tokens = row.context_window;
+      if (typeof row.id === "string" && Number.isInteger(tokens) && (tokens as number) > 0) ids.add(row.id);
+    }
+
+    if (ids.size === 0) return null;
+    if (ttlMs > 0) catalogCache = { ids, expiresAt: now + ttlMs };
+
+    return ids;
+  } catch {
+    return null;
   }
 }
 
