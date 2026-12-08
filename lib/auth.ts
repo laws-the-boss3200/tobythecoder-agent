@@ -2,7 +2,17 @@ import { betterAuth } from 'better-auth';
 import { getVercelOidcToken } from '@vercel/oidc';
 
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
-const DEVELOPMENT_ALLOWED_HOSTS = ['localhost:*', '127.0.0.1:*'];
+// Development only. A tunnel or preview proxy reaches the dev server at its own
+// private address, and that address arrives as the request host, so the page
+// would otherwise fail its base-URL check with a 500. The patterns require a
+// port, so they match an IP:port and not a public domain name.
+const DEVELOPMENT_ALLOWED_HOSTS = [
+  'localhost:*',
+  '127.0.0.1:*',
+  '10.*:*',
+  '172.*:*',
+  '192.168.*:*',
+];
 // Custom production domains are not part of VERCEL_URL / VERCEL_PROJECT_PRODUCTION_URL,
 // so they have to be trusted explicitly.
 const PRODUCTION_ALLOWED_HOSTS = [

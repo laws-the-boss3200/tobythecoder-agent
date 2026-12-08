@@ -1,5 +1,12 @@
 minimumReleaseAge: 0
 minimumReleaseAgeStrict: true
+# Security floor for transitive copies: cross-spawn 7.0.6 is reachable only from
+# @vercel/cli-exec (Windows command injection), and the zod patch fixes a
+# memory-exhaustion path in 4.x validation. Both stay inside the major already
+# used, so no API changes ride along.
+overrides:
+  cross-spawn: ^7.1.1
+  zod: ^4.6.7
 allowBuilds:
   esbuild: true
   # Pulled in by the OTLP protobuf exporters; its postinstall is not needed.
