@@ -307,6 +307,8 @@ function ToolLine({
 function ReasoningLine({ part }: { readonly part: Extract<Step, { type: "reasoning" }> }) {
   const [open, setOpen] = useState<boolean>();
   const running = part.state === "streaming";
+  // The model's planning stays folded: the chat shows the finished reply, and the
+  // "Thinking" line is the only sign of work in progress. A click opens the text.
   const line = (
     <TraceLine status={running ? "running" : undefined}>
       <TraceIcon>
@@ -318,7 +320,7 @@ function ReasoningLine({ part }: { readonly part: Extract<Step, { type: "reasoni
   if (part.text.length === 0) return line;
 
   return (
-    <TraceCollapsible onOpenChange={setOpen} open={open ?? running}>
+    <TraceCollapsible onOpenChange={setOpen} open={open ?? false}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="whitespace-pre-wrap">{part.text}</TraceCollapsibleContent>
     </TraceCollapsible>
