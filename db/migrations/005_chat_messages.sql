@@ -4,8 +4,9 @@
 -- Row level security is on and no policy is granted, matching the other tables:
 -- only the server's own connection (the table owner) reads or writes these rows.
 --
--- The same SQL is applied on first use by lib/db.ts, from
--- db/chat-messages-schema.ts; keep the two identical.
+-- The table and indexes are also applied on first use by lib/db.ts, from
+-- db/chat-messages-schema.ts. That runtime copy leaves out the security line:
+-- only the owner may set it, and the app role may not own a table a deploy made.
 
 create table if not exists chat_messages (
   id text primary key,
