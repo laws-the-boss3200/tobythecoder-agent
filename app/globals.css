@@ -191,10 +191,10 @@ textarea {
     position: absolute;
     inset: 0;
     background: linear-gradient(
-      105deg,
-      rgba(255, 255, 255, 0.35) 0%,
-      #fff 45%,
-      rgba(255, 255, 255, 0.5) 100%
+      100deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.9) 45%,
+      transparent 100%
     );
     border-radius: inherit;
     mix-blend-mode: soft-light;
