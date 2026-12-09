@@ -17,7 +17,9 @@ set never shows a broken picture.
 
 Notes:
 
-- Use a square picture. The face is cropped to a square and shown at 64 px.
+- Use a square picture, 512 px or smaller. The face is shown at 64 px.
+- Keep the file under about 500 KB. The picture is loaded as it is, so a swap
+  shows at once instead of after a cache expires.
 - Use `.png` only. A file called `calm.JPG` or `calm.png.png` is not used.
 - The two `coding-*` faces are the ones with the matte red eyes.
 - After you add a file, start the app again or redeploy.

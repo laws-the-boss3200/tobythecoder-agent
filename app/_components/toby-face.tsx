@@ -73,6 +73,9 @@ export function TobyFace({ coding }: { readonly coding: boolean }) {
         }}
         priority
         src={src}
+        // Loaded as-is, not through the image cache: a picture you swapped in
+        // must show straight away, not after the cache expires.
+        unoptimized
         width={128}
       />
     </div>
