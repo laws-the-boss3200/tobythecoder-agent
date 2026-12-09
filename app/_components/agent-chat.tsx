@@ -52,6 +52,7 @@ import { AgentMessage } from "./agent-message";
 import { BuildTimer, type BuildTimerState } from "./build-timer";
 import { ElectrifiedBackground } from "./electrified-background";
 import { RecentSessions } from "./recent-sessions";
+import { TobyFace } from "./toby-face";
 import { WEB_CHAT_AGENT } from "@/app/eve-agent";
 
 const DEFAULT_AGENT_NAME = "tobythecoder";
@@ -375,6 +376,7 @@ export function AgentChat({
   const composer = (
     <PromptInput onSubmit={handleSubmit}>
       <PromptInputTextarea
+        className="pl-[4.5rem]"
         disabled={isResuming}
         onChange={(event) => setHasInputText(event.currentTarget.value.trim().length > 0)}
         placeholder="Fix my repo, or build me something new…"
@@ -452,7 +454,7 @@ export function AgentChat({
           {showConversationLayout ? null : <WorkspaceHero />}
           <div
             className={cn(
-              "w-full rounded-3xl border p-1 shadow-[0_0_60px_rgba(106,63,160,0.45)]",
+              "relative w-full rounded-3xl border p-1 shadow-[0_0_60px_rgba(106,63,160,0.45)]",
               showConversationLayout
                 ? "border-[color:var(--brand-purple)]/50 bg-[#0a0512cc] backdrop-blur-xl"
                 : "border-[color:var(--brand-purple)]/40 bg-[#0a0512d9] backdrop-blur-2xl",
@@ -462,6 +464,7 @@ export function AgentChat({
               <BuildTimer state={buildTimer} />
             </div>
             {composer}
+            <TobyFace coding={isBusy} />
           </div>
         </div>
       </div>
