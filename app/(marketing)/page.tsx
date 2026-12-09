@@ -94,16 +94,16 @@ export default function LandingPage() {
   return (
     <main className="flex flex-1 flex-col">
       <section className="mx-auto w-full max-w-6xl px-5 pt-14 pb-16 sm:px-8 sm:pt-24 sm:pb-24">
-        <p className="text-[11px] font-medium tracking-[0.4em] text-cyan-300/90 uppercase">
+        <p className="section-label text-[11px] font-medium tracking-[0.4em] uppercase">
           AI coding agent
         </p>
         <h1 className="mt-4 text-4xl font-semibold tracking-tight break-words text-white sm:text-6xl">
           Toby the Coder
         </h1>
-        <p className="mt-4 max-w-2xl text-xl font-medium text-slate-100 sm:text-2xl">
+        <p className="mt-4 max-w-2xl text-xl font-medium text-white sm:text-2xl">
           Builds and fixes software from plain English.
         </p>
-        <p className="mt-5 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg">
+        <p className="mt-5 max-w-2xl text-base leading-7 text-white sm:text-lg">
           Say what you want built or what is broken. Toby plans it, writes the code, runs it, tests it
           and fixes what fails before it calls the job done. A brand-new app or an existing repo — same
           loop either way.
@@ -114,14 +114,14 @@ export default function LandingPage() {
           </Button>
           <Button
             asChild
-            className="w-full border-white/25 bg-transparent text-slate-100 hover:bg-white/10 hover:text-white sm:w-auto"
+            className="w-full border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white sm:w-auto"
             size="lg"
             variant="outline"
           >
             <Link href="#repo-mode">Fix my repo</Link>
           </Button>
         </div>
-        <p className="mt-4 text-sm text-slate-400">
+        <p className="mt-4 text-sm text-white">
           Build something new opens the workspace. Repo fixes run in GitHub, next to your code.
         </p>
       </section>
@@ -137,7 +137,7 @@ export default function LandingPage() {
         >
           The loop
         </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
           Every task runs the same seven steps. Nothing gets called done until the tests pass.
         </p>
         <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -146,11 +146,11 @@ export default function LandingPage() {
               className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
               key={step.number}
             >
-              <span className="font-mono text-xs tracking-[0.3em] text-cyan-300/90">
+              <span className="font-mono text-xs tracking-[0.3em] text-white">
                 {step.number}
               </span>
               <h3 className="text-lg font-medium text-white">{step.title}</h3>
-              <p className="text-sm leading-6 text-slate-300">{step.body}</p>
+              <p className="text-sm leading-6 text-white">{step.body}</p>
             </li>
           ))}
         </ol>
@@ -164,7 +164,7 @@ export default function LandingPage() {
         <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="edge-title">
           The Edge
         </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
           Five things that make Toby worth handing a real job. Each card says where it stands today.
         </p>
         <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -173,11 +173,11 @@ export default function LandingPage() {
               className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
               key={item.title}
             >
-              <span className="w-fit rounded-full border border-cyan-300/30 bg-cyan-400/10 px-3 py-1 text-[10px] font-medium tracking-[0.25em] text-cyan-200 uppercase">
+              <span className="w-fit rounded-full border border-[color:var(--brand-gold)]/40 bg-[color:var(--brand-gold)]/10 px-3 py-1 text-[10px] font-medium tracking-[0.25em] text-white uppercase">
                 {item.status}
               </span>
               <h3 className="text-base font-medium text-white">{item.title}</h3>
-              <p className="text-sm leading-6 text-slate-300">{item.body}</p>
+              <p className="text-sm leading-6 text-white">{item.body}</p>
             </li>
           ))}
         </ul>
@@ -194,7 +194,7 @@ export default function LandingPage() {
         >
           Repo mode
         </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400 sm:text-base">
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
           Toby works where your code already lives. No export, no pasting files into a chat box.
         </p>
         <ol className="mt-8 grid max-w-4xl gap-4 sm:grid-cols-2">
@@ -203,15 +203,15 @@ export default function LandingPage() {
               className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
               key={step.number}
             >
-              <span className="font-mono text-xs tracking-[0.3em] text-cyan-300/90">
+              <span className="font-mono text-xs tracking-[0.3em] text-white">
                 {step.number}
               </span>
               <h3 className="text-lg font-medium text-white">{step.title}</h3>
-              <p className="text-sm leading-6 text-slate-300">{step.body}</p>
+              <p className="text-sm leading-6 text-white">{step.body}</p>
             </li>
           ))}
         </ol>
-        <p className="mt-6 max-w-2xl text-sm leading-6 text-slate-400">
+        <p className="mt-6 max-w-2xl text-sm leading-6 text-white">
           Repo work needs owner, member or collaborator access to the repository. Anything else, Toby
           stops and says so instead of asking for a token.
         </p>
@@ -222,7 +222,7 @@ export default function LandingPage() {
         className="mx-auto w-full max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28"
         id="pricing"
       >
-        <div className="flex flex-col items-start gap-5 rounded-3xl border border-cyan-300/20 bg-cyan-500/[0.06] p-6 shadow-[0_0_70px_-30px_rgba(56,189,248,0.8)] sm:flex-row sm:items-center sm:justify-between sm:p-10">
+        <div className="flex flex-col items-start gap-5 rounded-3xl border border-[color:var(--brand-purple)]/50 bg-[color:var(--brand-purple)]/[0.14] p-6 shadow-[0_0_70px_-30px_rgba(106,63,160,0.9)] sm:flex-row sm:items-center sm:justify-between sm:p-10">
           <div className="min-w-0">
             <h2
               className="text-xl font-semibold tracking-tight text-white sm:text-2xl"
@@ -230,7 +230,7 @@ export default function LandingPage() {
             >
               Pricing
             </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-slate-300">
+            <p className="mt-2 max-w-xl text-sm leading-6 text-white">
               Free while Toby is in beta. Metered plans land later — no card, no per-task invoice,
               nothing to pay to start.
             </p>

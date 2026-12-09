@@ -292,6 +292,268 @@ export async function getReceiptByToken(token: string): Promise<Receipt | null> 
   };
 }
 
+export type BuildTimingRecord = {
+  readonly actualSeconds: number;
+  readonly cause: string;
+  readonly createdAt: string;
+  readonly differenceSeconds: number | null;
+  readonly estimateSeconds: number | null;
+  readonly failedSteps: number;
+  readonly id: string;
+  readonly prompt: string;
+  readonly stepCount: number;
+  readonly taskType: "build" | "repo";
+  readonly userEmail: string | null;
+};
+
+export type NewBuildTiming = {
+  readonly actualSeconds: number;
+  readonly cause: string;
+  readonly differenceSeconds?: number;
+  readonly estimateSeconds?: number;
+  readonly failedSteps: number;
+  readonly prompt: string;
+  readonly stepCount: number;
+  readonly steps: readonly { readonly label: string; readonly seconds: number | null; readonly state: string }[];
+  readonly taskType: "build" | "repo";
+  readonly userEmail: string | null;
+};
+
+export type ConnectedRepo = {
+  readonly connectedAt: string;
+  readonly connectedBy: string | null;
+  readonly defaultBranch: string | null;
+  readonly description: string | null;
+  readonly fullName: string;
+  readonly htmlUrl: string;
+  readonly id: string;
+  readonly language: string | null;
+  readonly name: string;
+  readonly owner: string;
+  readonly private: boolean;
+  readonly pushedAt: string | null;
+  readonly repoId: string;
+};
+
+/**
+ * The timer's memory and the repo store use the direct Postgres transport. The
+ * Data API path only exposes the SQL functions in db/migrations/003_http_rpc.sql,
+ * and inventing more on the way past would hide a real gap: say so instead.
+ */
+function requireDirectDatabase(): void {
+  if (httpDatabase.prefersHttpDatabase()) {
+    throw Object.assign(
+      new Error("This store needs the direct database transport (DB_TRANSPORT=pg)."),
+      { code: "HTTP_TRANSPORT_UNSUPPORTED" },
+    );
+  }
+}
+
+/** Saves one finished build so later estimates can use it. */
+export async function saveBuildTiming(input: NewBuildTiming): Promise<string> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const id = `timing_${randomUUID().replaceAll("-", "")}`;
+  await getPool().query(
+    `insert into build_timings (id, task_type, prompt, estimate_seconds, actual_seconds,
+                                difference_seconds, cause, steps, step_count, failed_steps, user_email)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)`,
+    [
+      id,
+      input.taskType,
+      input.prompt,
+      input.estimateSeconds ?? null,
+      input.actualSeconds,
+      input.differenceSeconds ?? null,
+      input.cause,
+      JSON.stringify(input.steps),
+      input.stepCount,
+      input.failedSteps,
+      input.userEmail,
+    ],
+  );
+  return id;
+}
+
+/** The newest finished builds, newest first. */
+export async function listBuildTimings(
+  options: { readonly limit?: number; readonly taskType?: "build" | "repo" } = {},
+): Promise<BuildTimingRecord[]> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const { rows } = await getPool().query<{
+    actual_seconds: number;
+    cause: string;
+    created_at: Date;
+    difference_seconds: number | null;
+    estimate_seconds: number | null;
+    failed_steps: number;
+    id: string;
+    prompt: string;
+    step_count: number;
+    task_type: "build" | "repo";
+    user_email: string | null;
+  }>(
+    `select id, task_type, prompt, estimate_seconds, actual_seconds, difference_seconds, cause,
+            step_count, failed_steps, user_email, created_at
+       from build_timings
+      where ($1::text is null or task_type = $1)
+      order by created_at desc
+      limit $2`,
+    [options.taskType ?? null, Math.min(Math.max(options.limit ?? 50, 1), 200)],
+  );
+
+  return rows.map((row) => ({
+    actualSeconds: row.actual_seconds,
+    cause: row.cause,
+    createdAt: row.created_at.toISOString(),
+    differenceSeconds: row.difference_seconds,
+    estimateSeconds: row.estimate_seconds,
+    failedSteps: row.failed_steps,
+    id: row.id,
+    prompt: row.prompt,
+    stepCount: row.step_count,
+    taskType: row.task_type,
+    userEmail: row.user_email,
+  }));
+}
+
+export type NewConnectedRepo = {
+  readonly connectedBy: string | null;
+  readonly defaultBranch: string | null;
+  readonly description: string | null;
+  readonly fullName: string;
+  readonly htmlUrl: string;
+  readonly language: string | null;
+  readonly name: string;
+  readonly owner: string;
+  readonly private: boolean;
+  readonly pushedAt: string | null;
+  readonly repoId: string;
+};
+
+/** Stores one verified GitHub repo. Reconnecting the same repo refreshes its metadata. */
+export async function saveConnectedRepo(input: NewConnectedRepo): Promise<ConnectedRepo> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const id = `repo_${randomUUID().replaceAll("-", "")}`;
+  const { rows } = await getPool().query<{
+    connected_at: Date;
+    connected_by: string | null;
+    default_branch: string | null;
+    description: string | null;
+    full_name: string;
+    html_url: string;
+    id: string;
+    language: string | null;
+    name: string;
+    owner: string;
+    private: boolean;
+    pushed_at: Date | null;
+    repo_id: string;
+  }>(
+    `insert into connected_repos (id, repo_id, owner, name, full_name, default_branch, description,
+                                  language, html_url, private, pushed_at, connected_by)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     on conflict (repo_id) do update
+        set owner = excluded.owner,
+            name = excluded.name,
+            full_name = excluded.full_name,
+            default_branch = excluded.default_branch,
+            description = excluded.description,
+            language = excluded.language,
+            html_url = excluded.html_url,
+            private = excluded.private,
+            pushed_at = excluded.pushed_at,
+            connected_by = excluded.connected_by,
+            updated_at = now()
+     returning id, repo_id, owner, name, full_name, default_branch, description, language,
+               html_url, private, pushed_at, connected_by, connected_at`,
+    [
+      id,
+      input.repoId,
+      input.owner,
+      input.name,
+      input.fullName,
+      input.defaultBranch,
+      input.description,
+      input.language,
+      input.htmlUrl,
+      input.private,
+      input.pushedAt,
+      input.connectedBy,
+    ],
+  );
+
+  return toConnectedRepo(rows[0]!);
+}
+
+/** Every stored repo, newest connection first. */
+export async function listConnectedRepos(limit = 100): Promise<ConnectedRepo[]> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const { rows } = await getPool().query<{
+    connected_at: Date;
+    connected_by: string | null;
+    default_branch: string | null;
+    description: string | null;
+    full_name: string;
+    html_url: string;
+    id: string;
+    language: string | null;
+    name: string;
+    owner: string;
+    private: boolean;
+    pushed_at: Date | null;
+    repo_id: string;
+  }>(
+    `select id, repo_id, owner, name, full_name, default_branch, description, language, html_url,
+            private, pushed_at, connected_by, connected_at
+       from connected_repos
+      order by connected_at desc
+      limit $1`,
+    [Math.min(Math.max(limit, 1), 200)],
+  );
+
+  return rows.map(toConnectedRepo);
+}
+
+function toConnectedRepo(row: {
+  connected_at: Date;
+  connected_by: string | null;
+  default_branch: string | null;
+  description: string | null;
+  full_name: string;
+  html_url: string;
+  id: string;
+  language: string | null;
+  name: string;
+  owner: string;
+  private: boolean;
+  pushed_at: Date | null;
+  repo_id: string;
+}): ConnectedRepo {
+  return {
+    connectedAt: row.connected_at.toISOString(),
+    connectedBy: row.connected_by,
+    defaultBranch: row.default_branch,
+    description: row.description,
+    fullName: row.full_name,
+    htmlUrl: row.html_url,
+    id: row.id,
+    language: row.language,
+    name: row.name,
+    owner: row.owner,
+    private: row.private,
+    pushedAt: row.pushed_at?.toISOString() ?? null,
+    repoId: row.repo_id,
+  };
+}
+
 /** Health probe for the status page: can the server reach the database, and is the schema there? */
 export async function checkDatabase(): Promise<{
   readonly database: "connected" | "unreachable";

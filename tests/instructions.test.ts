@@ -13,6 +13,7 @@ const INSTRUCTIONS_DIR = path.join(import.meta.dirname, "..", "agent", "instruct
 const BEHAVIOR = "10-behavior-style-and-characteristics.md";
 const BOSS = "20-boss-profile.md";
 const CORE = "30-toby-core-instructions.md";
+const TIMING = "40-build-timing.md";
 
 // sha256 of agent/instructions.md at the commit before the two sections were added.
 // Pinned so no later edit can quietly trim or weaken what Toby already had.
@@ -27,7 +28,20 @@ test("loads the two new sections above Toby's task instructions, in order", asyn
     .filter((name) => name.endsWith(".md"))
     .sort((a, b) => a.localeCompare(b));
 
-  assert.deepEqual(files, [BEHAVIOR, BOSS, CORE]);
+  assert.deepEqual(files, [BEHAVIOR, BOSS, CORE, TIMING]);
+});
+
+test("teaches the build timer to use measured records only", async () => {
+  const timing = await readSection(TIMING);
+
+  for (const line of [
+    "Call `build_memory` with the boss's prompt before you start",
+    "Never invent one.",
+    "Explain the difference only from what the run measured",
+    "Inconsistent work and failed builds are not allowed.",
+  ]) {
+    assert.ok(timing.includes(line), `missing timing rule: ${line}`);
+  }
 });
 
 test("keeps each section in its own file, so one can be swapped without the other", async () => {

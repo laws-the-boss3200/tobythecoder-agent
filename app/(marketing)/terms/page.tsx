@@ -11,13 +11,13 @@ const UPDATED = "November 30, 2026";
 export default function TermsPage() {
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-14 sm:px-8 sm:py-20">
-      <p className="text-[11px] font-medium tracking-[0.4em] text-cyan-300/90 uppercase">Legal</p>
+      <p className="section-label text-[11px] font-medium tracking-[0.4em] uppercase">Legal</p>
       <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
         Terms of service
       </h1>
-      <p className="mt-3 text-sm text-slate-400">Last updated {UPDATED}</p>
+      <p className="mt-3 text-sm text-white">Last updated {UPDATED}</p>
 
-      <div className="mt-10 flex flex-col gap-8 text-sm leading-7 text-slate-300 sm:text-base">
+      <div className="mt-10 flex flex-col gap-8 text-sm leading-7 text-white sm:text-base">
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Using the service</h2>
           <p>
@@ -53,7 +53,7 @@ export default function TermsPage() {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Acceptable use</h2>
           <p>Do not use Toby the Coder to:</p>
-          <ul className="flex list-disc flex-col gap-2 pl-5 marker:text-cyan-300/70">
+          <ul className="flex list-disc flex-col gap-2 pl-5 marker:text-[color:var(--brand-gold)]">
             <li>break the law, infringe copyright, or violate someone&apos;s privacy;</li>
             <li>generate harassment, malware, or deliberately deceptive material;</li>
             <li>
@@ -106,7 +106,7 @@ export default function TermsPage() {
             You can stop using the service at any time and ask us to delete your data as described in
             the{" "}
             <a
-              className="text-cyan-300 underline decoration-cyan-300/40 underline-offset-4 hover:decoration-cyan-300"
+              className="text-white underline decoration-[color:var(--brand-gold)]/60 underline-offset-4 hover:decoration-[color:var(--brand-gold)]"
               href="/privacy"
             >
               privacy policy
@@ -122,7 +122,7 @@ export default function TermsPage() {
             established, without regard to conflict-of-law rules. If any clause is unenforceable, the
             rest stays in force. Questions:{" "}
             <a
-              className="text-cyan-300 underline decoration-cyan-300/40 underline-offset-4 hover:decoration-cyan-300"
+              className="text-white underline decoration-[color:var(--brand-gold)]/60 underline-offset-4 hover:decoration-[color:var(--brand-gold)]"
               href={`mailto:${CONTACT_EMAIL}`}
             >
               {CONTACT_EMAIL}

@@ -37,9 +37,9 @@ export function RecentSessions() {
   return (
     <section
       aria-label="Recent chats"
-      className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-slate-200"
+      className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-white"
     >
-      <h2 className="flex items-center gap-2 text-[10px] uppercase tracking-[0.5em] text-cyan-100/80">
+      <h2 className="section-label flex items-center gap-2 text-[10px] uppercase tracking-[0.5em]">
         <HistoryIcon aria-hidden="true" className="size-3" />
         Recent forges
       </h2>
@@ -53,13 +53,13 @@ export function RecentSessions() {
       ) : null}
 
       {state.status === "error" ? (
-        <p className="mt-3 text-sm text-slate-300/80" role="alert">
+        <p className="mt-3 text-sm text-white" role="alert">
           Couldn't load recent chats. The storm is still up — start a new one.
         </p>
       ) : null}
 
       {state.status === "ready" && state.sessions.length === 0 ? (
-        <p className="mt-3 text-sm text-slate-300/80">
+        <p className="mt-3 text-sm text-white">
           No chats yet. Send the first command and the forge starts logging.
         </p>
       ) : null}
@@ -69,12 +69,12 @@ export function RecentSessions() {
           {state.sessions.map((session) => (
             <li key={session.id}>
               <Link
-                className="flex items-baseline justify-between gap-3 rounded-lg px-2 py-1.5 text-sm text-slate-100 transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300"
+                className="flex items-baseline justify-between gap-3 rounded-lg px-2 py-1.5 text-sm text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
                 href={`/s/${encodeURIComponent(session.id)}`}
               >
                 <span className="truncate">{session.title}</span>
                 <time
-                  className="shrink-0 text-[11px] text-slate-400"
+                  className="shrink-0 text-[11px] text-white"
                   dateTime={session.createdAt}
                 >
                   {formatDate(session.createdAt)}

@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { draftReceipt, humanDuration, type ReceiptDraft } from "@/lib/turn-receipt";
+import { classifyTask, explainTiming, measureSteps } from "@/lib/build-timing";
 import {
   Conversation,
   ConversationContent,
@@ -48,6 +49,7 @@ import { Button } from "@/components/ui/button";
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
 import { AgentMessage } from "./agent-message";
+import { BuildTimer, type BuildTimerState } from "./build-timer";
 import { ElectrifiedBackground } from "./electrified-background";
 import { RecentSessions } from "./recent-sessions";
 import { WEB_CHAT_AGENT } from "@/app/eve-agent";
@@ -68,6 +70,13 @@ export function AgentChat({
   const [cancellationError, setCancellationError] = useState<string>();
   const [hasInputText, setHasInputText] = useState(false);
   const [receipt, setReceipt] = useState<(ReceiptDraft & { token: string }) | undefined>();
+  const [buildTimer, setBuildTimer] = useState<BuildTimerState>({ phase: "idle" });
+  // The estimate the timer is comparing against, kept for the turn that ends.
+  const estimateRef = useRef<{
+    estimateSeconds: number | null;
+    recentActuals: number[];
+    sampleSize: number;
+  }>({ estimateSeconds: null, recentActuals: [], sampleSize: 0 });
   const hasSubmittedMessage = useRef(false);
   const pendingSessionTitle = useRef<string | undefined>(undefined);
   const recordedSessionIds = useRef(new Set<string>());
@@ -94,6 +103,114 @@ export function AgentChat({
     );
   };
   /**
+   * Starts the timer the moment a task is sent. The estimate comes from the
+   * server's stored history; with no history it stays null and says so.
+   */
+  const startBuildTimer = async (prompt: string) => {
+    const startedAt = Date.now();
+    estimateRef.current = { estimateSeconds: null, recentActuals: [], sampleSize: 0 };
+    setBuildTimer({ phase: "estimating", startedAt });
+
+    try {
+      const response = await fetch("/api/build-timings/estimate", {
+        body: JSON.stringify({ prompt }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        estimateSeconds?: number | null;
+        recentActuals?: number[];
+        sampleSize?: number;
+      };
+      const estimateSeconds =
+        typeof body.estimateSeconds === "number" ? body.estimateSeconds : null;
+      estimateRef.current = {
+        estimateSeconds,
+        recentActuals: Array.isArray(body.recentActuals) ? body.recentActuals : [],
+        sampleSize: typeof body.sampleSize === "number" ? body.sampleSize : 0,
+      };
+      setBuildTimer({
+        estimateSeconds,
+        phase: "running",
+        sampleSize: estimateRef.current.sampleSize,
+        startedAt,
+      });
+    } catch {
+      setBuildTimer({ estimateSeconds: null, phase: "running", sampleSize: 0, startedAt });
+    }
+  };
+
+  /**
+   * Closes the timer with the time the turn measured, Toby's explanation of the
+   * gap, and one saved row so the next estimate has this build to learn from.
+   */
+  const recordBuildTiming = (
+    draft: ReceiptDraft,
+    turnCalls: readonly {
+      endedAt?: string;
+      error?: { message: string };
+      label: string;
+      name: string;
+      startedAt?: string;
+      state?: string;
+    }[],
+  ) => {
+    const measurement = measureSteps(
+      turnCalls.map((call) => ({
+        endedAt: call.endedAt,
+        error: call.error?.message,
+        label: call.label,
+        name: call.name,
+        startedAt: call.startedAt,
+        state: call.state,
+      })),
+    );
+    const taskType = classifyTask(draft.prompt);
+    const { estimateSeconds, recentActuals } = estimateRef.current;
+    const cause = explainTiming({
+      actualSeconds: draft.durationSeconds,
+      estimateSeconds,
+      measurement,
+      recentActuals,
+      taskType,
+    });
+
+    setBuildTimer({
+      actualSeconds: draft.durationSeconds,
+      cause,
+      estimateSeconds,
+      phase: "done",
+    });
+
+    // The record is additive: a store that is off or unreachable never interrupts
+    // the conversation, and the timer still shows the measured result.
+    void fetch("/api/build-timings", {
+      body: JSON.stringify({
+        actualSeconds: draft.durationSeconds,
+        cause,
+        estimateSeconds,
+        failedSteps: measurement.failed,
+        prompt: draft.prompt,
+        stepCount: measurement.total,
+        steps: turnCalls.map((call) => ({
+          label: call.label.slice(0, 200),
+          seconds:
+            call.startedAt === undefined || call.endedAt === undefined
+              ? null
+              : Math.max(
+                  0,
+                  Math.round((Date.parse(call.endedAt) - Date.parse(call.startedAt)) / 1000),
+                ),
+          state: call.state ?? "unknown",
+        })),
+        taskType,
+      }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    }).catch(() => undefined);
+  };
+
+  /**
    * A finished turn becomes a task with a proof receipt: its ordered tool steps, the
    * test counts those commands reported, and Verified only when they passed.
    */
@@ -105,7 +222,10 @@ export function AgentChat({
 
     const turnCalls = calls(view, { kind: "tool", turnId: turn.turnId });
     // A plain answer did no work, so it is a conversation, not a task.
-    if (turnCalls.length === 0) return;
+    if (turnCalls.length === 0) {
+      setBuildTimer({ phase: "idle" });
+      return;
+    }
     recordedTurnIds.current.add(turn.turnId);
 
     const asked = deliveries(view, { turnId: turn.turnId })
@@ -130,6 +250,8 @@ export function AgentChat({
       },
       { endedAt: turn.endedAt, startedAt: turn.startedAt },
     );
+
+    recordBuildTiming(draft, turnCalls);
 
     // The receipt is additive: a store that is switched off or unreachable never
     // interrupts the conversation.
@@ -220,6 +342,8 @@ export function AgentChat({
     setReceipt(undefined);
     pendingSessionTitle.current = text.slice(0, 120) || DEFAULT_CHAT_TITLE;
     hasSubmittedMessage.current = true;
+    // The timer starts on the send, not when the first token arrives.
+    void startBuildTimer(text);
     if (agent.session !== undefined) {
       replaceSessionRoute(agent.session.sessionId);
       // A session prewarmed while typing exists before its first message is admitted.
@@ -328,12 +452,15 @@ export function AgentChat({
           {showConversationLayout ? null : <WorkspaceHero />}
           <div
             className={cn(
-              "w-full rounded-3xl border p-1 shadow-[0_0_60px_rgba(56,189,248,0.4)]",
+              "w-full rounded-3xl border p-1 shadow-[0_0_60px_rgba(106,63,160,0.45)]",
               showConversationLayout
-                ? "border-cyan-400/30 bg-[#040812cc] backdrop-blur-xl"
-                : "border-cyan-300/30 bg-[#050c19d9] backdrop-blur-2xl",
+                ? "border-[color:var(--brand-purple)]/50 bg-[#0a0512cc] backdrop-blur-xl"
+                : "border-[color:var(--brand-purple)]/40 bg-[#0a0512d9] backdrop-blur-2xl",
             )}
           >
+            <div className="px-2 pt-2">
+              <BuildTimer state={buildTimer} />
+            </div>
             {composer}
           </div>
         </div>
@@ -344,15 +471,15 @@ export function AgentChat({
 
 function WorkspaceHero() {
   return (
-    <div className="flex flex-col items-center gap-6 text-center text-slate-100">
-      <span className="text-[11px] tracking-[0.5em] text-cyan-200/90 uppercase">
+    <div className="flex flex-col items-center gap-6 text-center text-white">
+      <span className="section-label text-[11px] tracking-[0.5em] uppercase">
         AI coding agent
       </span>
       <div className="space-y-4">
-        <p className="text-4xl font-semibold tracking-tight text-white drop-shadow-[0_0_25px_rgba(14,165,233,0.65)] sm:text-5xl">
+        <p className="text-4xl font-semibold tracking-tight text-white drop-shadow-[0_0_25px_rgba(106,63,160,0.75)] sm:text-5xl">
           Toby the Coder
         </p>
-        <p className="text-base text-slate-200 sm:text-lg">
+        <p className="text-base text-white sm:text-lg">
           Tell Toby what to build or what is broken. It plans, writes the code, runs it, tests it and
           fixes what fails before it calls it done.
         </p>
@@ -378,13 +505,13 @@ function HeroStat({
   readonly detail: string;
 }) {
   return (
-    <div className="flex flex-col items-center gap-1 rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-center shadow-[0_0_35px_rgba(14,165,233,0.35)]">
-      <span className="rounded-full bg-cyan-400/20 p-2 text-cyan-200">
+    <div className="flex flex-col items-center gap-1 rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-center shadow-[0_0_35px_rgba(106,63,160,0.4)]">
+      <span className="rounded-full bg-[color:var(--brand-gold)]/20 p-2 text-[color:var(--brand-gold)]">
         <Icon className="size-4" />
       </span>
       <p className="text-2xl font-semibold text-white">{value}</p>
-      <p className="text-[10px] uppercase tracking-[0.5em] text-cyan-100/80">{label}</p>
-      <p className="text-sm text-slate-200/80">{detail}</p>
+      <p className="section-label text-[10px] uppercase tracking-[0.5em]">{label}</p>
+      <p className="text-sm text-white/80">{detail}</p>
     </div>
   );
 }
@@ -431,7 +558,7 @@ function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly 
   return (
     <section className="rounded-2xl border border-white/15 bg-white/[0.04] p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <ShieldCheckIcon className="size-4 text-cyan-300" />
+        <ShieldCheckIcon className="size-4 text-[color:var(--brand-gold)]" />
         <h2 className="text-sm font-medium text-white">Proof receipt</h2>
         <span
           className={
@@ -443,14 +570,14 @@ function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly 
           {receipt.verified ? "Verified" : "Needs Attention"}
         </span>
       </div>
-      <p className="mt-2 text-sm leading-6 break-words text-slate-300">{receipt.summary}</p>
-      <p className="mt-1 text-xs text-slate-400">
+      <p className="mt-2 text-sm leading-6 break-words text-white">{receipt.summary}</p>
+      <p className="mt-1 text-xs text-white">
         {receipt.passed} passed · {receipt.failed} failed · {humanDuration(receipt.durationSeconds)} ·{" "}
         {receipt.events.length} step{receipt.events.length === 1 ? "" : "s"}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Link
-          className="rounded-full border border-white/20 px-3 py-1.5 text-xs text-slate-100 transition hover:border-cyan-300/60"
+          className="rounded-full border border-white/20 px-3 py-1.5 text-xs text-white transition hover:border-[color:var(--brand-gold)]"
           href={path}
           target="_blank"
         >
@@ -517,8 +644,8 @@ function ErrorMessage({ message }: { readonly message: string }) {
 function ChatHeader({ canStartNewChat }: { readonly canStartNewChat: boolean }) {
   return (
     <header className="pointer-events-none fixed top-0 right-0 left-0 z-30 h-16">
-      <div className="relative mx-auto flex h-full w-full max-w-4xl items-center justify-center border-b border-white/10 bg-[#030714cc] px-24 backdrop-blur-2xl">
-        <span className="truncate text-sm uppercase tracking-[0.4em] text-cyan-100/80">
+      <div className="relative mx-auto flex h-full w-full max-w-4xl items-center justify-center border-b border-white/10 bg-[#07040ccc] px-24 backdrop-blur-2xl">
+        <span className="truncate section-label text-sm uppercase tracking-[0.4em]">
           {AGENT_NAME}
         </span>
         {canStartNewChat ? (

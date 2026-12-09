@@ -15,26 +15,26 @@ export default function GlobalError({
 }) {
   return (
     <html lang="en">
-      <body className="bg-[#030714] text-slate-100 antialiased">
+      <body className="bg-[#07040c] text-white antialiased">
         <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-6 px-6">
-          <p className="text-[11px] uppercase tracking-[0.5em] text-cyan-200/90">
+          <p className="section-label text-[11px] uppercase tracking-[0.5em]">
             The storm broke a circuit
           </p>
           <h1 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             This page failed to render.
           </h1>
-          <p className="text-sm text-slate-300">
+          <p className="text-sm text-white">
             That is on us, not on you. Try again — if it keeps failing, send the reference below
             and we can trace the exact failure.
           </p>
           {error.digest ? (
-            <p className="rounded-xl border border-white/15 bg-white/5 px-4 py-3 font-mono text-xs break-all text-slate-200">
+            <p className="rounded-xl border border-white/15 bg-white/5 px-4 py-3 font-mono text-xs break-all text-white">
               Reference: {error.digest}
             </p>
           ) : null}
           <div>
             <button
-              className="rounded-full border border-white/20 bg-white/10 px-5 py-2 text-sm font-medium text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-cyan-300"
+              className="rounded-full border border-white/20 bg-white/10 px-5 py-2 text-sm font-medium text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
               onClick={reset}
               type="button"
             >
