@@ -108,16 +108,24 @@ export type ChatMessageRecord = {
 
 let chatMessagesReady: Promise<void> | undefined;
 
-/** Creates the message table once per process, on first use. */
+// Asked first so an existing table costs one cheap question. Every statement in
+// CHAT_MESSAGES_SQL needs the table owner, and a deploy may have made the table
+// as a different role, so the app must not run them when there is nothing to make.
+const CHAT_MESSAGES_EXISTS_SQL = `select (to_regclass('chat_messages') is not null) as ready`;
+
+/** Creates the message table once per process, on first use, when it is missing. */
 function ensureChatMessagesSchema(): Promise<void> {
-  chatMessagesReady ??= getPool()
-    .query(CHAT_MESSAGES_SQL)
-    .then(() => undefined)
-    .catch((cause: unknown) => {
-      // A failed attempt must not poison the process: the next attempt tries again.
-      chatMessagesReady = undefined;
-      throw cause;
-    });
+  chatMessagesReady ??= (async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ ready: boolean }>(CHAT_MESSAGES_EXISTS_SQL);
+    if (rows[0]?.ready === true) return;
+    await pool.query(CHAT_MESSAGES_SQL);
+  })().catch((cause: unknown) => {
+    // A failed attempt must not poison the process: the next attempt tries again.
+    chatMessagesReady = undefined;
+    throw cause;
+  });
+
   return chatMessagesReady;
 }
 
