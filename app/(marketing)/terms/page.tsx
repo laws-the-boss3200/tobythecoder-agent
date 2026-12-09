@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "The terms that apply when you use Toby the Coder.",
 };
 
-const UPDATED = "November 30, 2026";
+const UPDATED = "December 9, 2026";
 
 export default function TermsPage() {
   return (
@@ -44,9 +44,10 @@ export default function TermsPage() {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Your account</h2>
           <p>
-            Sign-in runs through Vercel. Keep that account secure, because anyone who can use it can use
-            this service as you. You are responsible for activity under your account. Tell us promptly
-            if you think it has been compromised.
+            Your email address and password keep your account secure. Keep the password private,
+            because anyone who can use it can use this service as you. The same applies to the Google
+            account you sign in with. You are responsible for activity under your account. Tell us
+            promptly if you think it has been compromised.
           </p>
         </section>
 

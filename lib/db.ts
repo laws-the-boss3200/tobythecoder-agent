@@ -89,6 +89,14 @@ function getPool(): Pool {
   return globalForDb.knowledgeForgePool;
 }
 
+/**
+ * The shared Postgres pool, for better-auth. Throws when DATABASE_URL is unset,
+ * so each caller decides what a missing database means for it.
+ */
+export function getDatabasePool(): Pool {
+  return getPool();
+}
+
 /** Records a started chat session. Returns false when the row already exists. */
 export type ReceiptEvent = {
   readonly message: string;

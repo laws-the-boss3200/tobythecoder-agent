@@ -1,18 +1,19 @@
-import { betterAuth } from 'better-auth';
-import { getVercelOidcToken } from '@vercel/oidc';
-import { developmentAllowedHosts } from './auth-hosts';
+import { developmentAllowedHosts } from "./auth-hosts";
+import { createAuth } from "./auth-config";
+import { MIN_PASSWORD_LENGTH, readGoogleCredentials } from "./auth-options";
+import { getDatabasePool } from "./db";
 
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
 // Custom production domains are not part of VERCEL_URL / VERCEL_PROJECT_PRODUCTION_URL,
 // so they have to be trusted explicitly.
 const PRODUCTION_ALLOWED_HOSTS = [
-  'tobythecoder.space',
-  'www.tobythecoder.space',
-  'tobythecoder.vercel.app',
+  "tobythecoder.space",
+  "www.tobythecoder.space",
+  "tobythecoder.vercel.app",
 ];
 
 function getAllowedHosts(): string[] {
-  if (process.env.NODE_ENV === 'development') {
+  if (process.env.NODE_ENV === "development") {
     return developmentAllowedHosts();
   }
   const deploymentHosts = [
@@ -21,7 +22,7 @@ function getAllowedHosts(): string[] {
     process.env.VERCEL_PROJECT_PRODUCTION_URL,
   ].filter((host): host is string => Boolean(host));
   if (deploymentHosts.length === 0) {
-    throw new Error('No trusted deployment hosts are configured');
+    throw new Error("No trusted deployment hosts are configured");
   }
   return Array.from(new Set([...PRODUCTION_ALLOWED_HOSTS, ...deploymentHosts]));
 }
@@ -29,63 +30,30 @@ function getAllowedHosts(): string[] {
 function requireEnvironmentVariable(name: string): string {
   const value = process.env[name];
   if (value) return value;
-  if (process.env.NODE_ENV === 'development') return `development-${name}`;
+  if (process.env.NODE_ENV === "development") return `development-${name}`;
   throw new Error(`Missing required environment variable: ${name}`);
 }
 
-const clientId = requireEnvironmentVariable('VERCEL_APP_CLIENT_ID');
-const authMethod = process.env.VERCEL_APP_AUTH_METHOD ?? 'client_secret_post';
-if (authMethod !== 'oidc_token' && authMethod !== 'client_secret_post') {
-  throw new Error('Unsupported VERCEL_APP_AUTH_METHOD');
+// Email and password need a table to live in. Without DATABASE_URL Better Auth
+// falls back to its in-memory adapter: fine for a local run, useless on a host
+// that starts more than one process. Say so instead of losing accounts quietly.
+const database = process.env.DATABASE_URL ? getDatabasePool() : undefined;
+if (!database) {
+  console.warn(
+    "[auth] DATABASE_URL is not set: accounts are stored in memory and are lost when the process restarts.",
+  );
 }
 
-// Google sign-in is optional: it switches on once both credentials are set, so a
-// deployment never shows a button that cannot complete.
-const googleClientId = process.env.GOOGLE_CLIENT_ID;
-const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+const googleCredentials = readGoogleCredentials();
 
-export const isGoogleAuthEnabled = Boolean(googleClientId && googleClientSecret);
+export const isGoogleAuthEnabled = googleCredentials !== null;
 
-export const auth = betterAuth({
-  baseURL: {
-    allowedHosts: getAllowedHosts(),
-    protocol: process.env.NODE_ENV === 'development' ? 'auto' : 'https',
-  },
-  secret: requireEnvironmentVariable('BETTER_AUTH_SECRET'),
-  session: {
-    expiresIn: SESSION_MAX_AGE_SECONDS,
-    disableSessionRefresh: false,
-    cookieCache: {
-      enabled: true,
-      maxAge: SESSION_MAX_AGE_SECONDS,
-      refreshCache: true,
-      strategy: 'jwe',
-    },
-  },
-  socialProviders: {
-    vercel: {
-      clientId,
-      ...(authMethod === 'client_secret_post'
-        ? { clientSecret: requireEnvironmentVariable('VERCEL_APP_CLIENT_SECRET') }
-        : {
-            tokenEndpointAuth: {
-              method: 'custom',
-              async customizeRequest({ body }) {
-                const assertion = await getVercelOidcToken();
-                if (!assertion) throw new Error('Vercel workload OIDC token is unavailable');
-                body.set('client_id', clientId);
-                body.set('client_assertion', assertion);
-                body.set(
-                  'client_assertion_type',
-                  'urn:vercel:params:oauth:client-assertion-type:oidc-bearer',
-                );
-              },
-            },
-          }),
-      scope: ['openid', 'email', 'profile'],
-    },
-    ...(googleClientId && googleClientSecret
-      ? { google: { clientId: googleClientId, clientSecret: googleClientSecret } }
-      : {}),
-  },
+export const auth = createAuth({
+  ...(database ? { database } : {}),
+  allowedHosts: getAllowedHosts(),
+  ...(googleCredentials ? { google: googleCredentials } : {}),
+  minPasswordLength: MIN_PASSWORD_LENGTH,
+  protocol: process.env.NODE_ENV === "development" ? "auto" : "https",
+  secret: requireEnvironmentVariable("BETTER_AUTH_SECRET"),
+  sessionMaxAgeSeconds: SESSION_MAX_AGE_SECONDS,
 });

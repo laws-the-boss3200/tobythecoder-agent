@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "What Toby the Coder collects, why, and how to have it removed.",
 };
 
-const UPDATED = "November 30, 2026";
+const UPDATED = "December 9, 2026";
 
 export default function PrivacyPage() {
   return (
@@ -31,9 +31,10 @@ export default function PrivacyPage() {
           <h2 className="text-lg font-medium text-white">What we collect</h2>
           <ul className="flex list-disc flex-col gap-2 pl-5 marker:text-[color:var(--brand-gold)]">
             <li>
-              <span className="text-white">Account details from your sign-in provider.</span> When
-              you sign in with Vercel, it tells us your name, email address and avatar URL. We never
-              see your password, and we do not ask for anything else.
+              <span className="text-white">Account details.</span> Your email address, and the
+              password we store only as a one-way hash. If you choose Google sign-in, Google tells
+              us your name, email address and avatar URL. We never see your Google password, and we
+              do not ask for anything else.
             </li>
             <li>
               <span className="text-white">Your messages and the agent&apos;s replies.</span> The
@@ -69,7 +70,8 @@ export default function PrivacyPage() {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Who else sees it</h2>
           <p>
-            The service runs on Vercel, which hosts the site and handles the sign-in flow. Your
+            The service runs on Vercel, which hosts the site. Google handles the sign-in only when
+            you choose "Continue with Google". Your
             messages are sent to the AI model providers that run the agent in order to generate a reply.
             Each of those providers processes data under its own terms. We do not share your data with
             anyone else unless the law requires it.
