@@ -27,7 +27,8 @@ import {
   ZapIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { chatMessageError } from "@/lib/chat-message";
 import { draftReceipt, humanDuration, type ReceiptDraft } from "@/lib/turn-receipt";
 import { classifyTask, explainTiming, measureSteps } from "@/lib/build-timing";
 import {
@@ -36,14 +37,13 @@ import {
   ConversationScrollButton,
   ConversationTopFade,
 } from "@/components/ai-elements/conversation";
-import { Message, MessageContent } from "@/components/ai-elements/message";
+import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import {
   PromptInput,
   PromptInputButton,
   type PromptInputMessage,
   PromptInputSubmit,
   PromptInputTextarea,
-  usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 import { Button } from "@/components/ui/button";
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
@@ -59,16 +59,42 @@ const DEFAULT_AGENT_NAME = "tobythecoder";
 const DEFAULT_CHAT_TITLE = "New chat";
 const AGENT_NAME = WEB_CHAT_AGENT ?? DEFAULT_AGENT_NAME;
 
+/** One saved message from the user's conversation in Postgres. */
+type SavedChatMessage = {
+  readonly content: string;
+  readonly createdAt: string;
+  readonly id: string;
+  readonly role: "user" | "assistant";
+};
+
+/** Writes one message to the signed-in user's saved conversation. */
+function postChatMessage(input: {
+  readonly content: string;
+  readonly role: "user" | "assistant";
+  readonly sessionId: string | null;
+}) {
+  void fetch("/api/chat-messages", {
+    body: JSON.stringify(input),
+    headers: { "content-type": "application/json" },
+    method: "POST",
+  }).catch(() => undefined);
+}
+
 export function AgentChat({
   chatHistoryEnabled,
   sessionId,
   sessionless = false,
+  voiceEnabled,
 }: {
   readonly chatHistoryEnabled: boolean;
   readonly sessionId?: string;
   readonly sessionless?: boolean;
+  readonly voiceEnabled: boolean;
 }) {
   const [cancellationError, setCancellationError] = useState<string>();
+  const [messageError, setMessageError] = useState<string>();
+  const [savedMessages, setSavedMessages] = useState<SavedChatMessage[]>([]);
+  const savedMessageIds = useRef(new Set<string>());
   const [hasInputText, setHasInputText] = useState(false);
   const [receipt, setReceipt] = useState<(ReceiptDraft & { token: string }) | undefined>();
   const [buildTimer, setBuildTimer] = useState<BuildTimerState>({ phase: "idle" });
@@ -290,6 +316,40 @@ export function AgentChat({
     },
   });
 
+  // The stored conversation belongs to the account, and it is shown on the new
+  // chat page, which has no eve session of its own to resume.
+  useEffect(() => {
+    if (sessionId !== undefined) return;
+    const controller = new AbortController();
+    fetch("/api/chat-messages?limit=50", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = (await response.json()) as { messages?: SavedChatMessage[] };
+        setSavedMessages(body.messages ?? []);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [sessionId]);
+
+  // One row per finished reply. A failed turn has no reply text, so it saves none.
+  useEffect(() => {
+    if (!chatHistoryEnabled || agent.status === "busy" || agent.status === "resuming") return;
+    for (const message of agent.messages) {
+      if (message.role !== "assistant" || savedMessageIds.current.has(message.id)) continue;
+      const text = message.parts
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("\n")
+        .trim();
+      if (text.length === 0) continue;
+      savedMessageIds.current.add(message.id);
+      postChatMessage({
+        content: text,
+        role: "assistant",
+        sessionId: agent.session?.sessionId ?? null,
+      });
+    }
+  }, [agent.messages, agent.session?.sessionId, agent.status, chatHistoryEnabled]);
+
   const isBusy = agent.status === "busy";
   // A turn waiting on a person is open while the store is idle; it still takes steering and Stop.
   const turnOpen = activeTurn(agent.view) !== undefined;
@@ -311,7 +371,11 @@ export function AgentChat({
       ? "The model is temporarily unavailable. Please try again."
       : failed?.message;
   const errorMessage = cancellationError ?? agent.error?.message ?? turnFailure;
-  const hasConversationContent = sessionless || !isEmpty || errorMessage !== undefined;
+  // Saved messages are the conversation when the new-chat page opens, so the page
+  // shows them instead of the empty hero.
+  const hasSavedConversation = sessionId === undefined && savedMessages.length > 0;
+  const hasConversationContent =
+    sessionless || !isEmpty || errorMessage !== undefined || hasSavedConversation;
   const showConversationLayout = isResuming || hasConversationContent;
   const activeSessionId = sessionId ?? agent.session?.sessionId;
   // A session that ended outside eve never settles its requests, so they stay open, yet it
@@ -336,8 +400,27 @@ export function AgentChat({
 
   const handleSubmit = async (message: PromptInputMessage) => {
     const text = message.text.trim();
-    if ((text.length === 0 && message.files.length === 0) || isResuming) return;
+    if (isResuming || isBusy) return;
+    if (text.length === 0 && message.files.length === 0) {
+      setMessageError(chatMessageError(text));
+      return;
+    }
+    if (text.length > 0) {
+      const textError = chatMessageError(text);
+      if (textError !== undefined) {
+        setMessageError(textError);
+        return;
+      }
+    }
 
+    setMessageError(undefined);
+    if (chatHistoryEnabled) {
+      postChatMessage({
+        content: text,
+        role: "user",
+        sessionId: agent.session?.sessionId ?? null,
+      });
+    }
     setHasInputText(false);
     setCancellationError(undefined);
     setReceipt(undefined);
@@ -382,7 +465,6 @@ export function AgentChat({
         placeholder="Fix my repo, or build me something new…"
       />
       <ComposerAction
-        hasInputText={hasInputText}
         canCancel={turnOpen}
         isResuming={isResuming}
         onCancel={requestCancellation}
@@ -414,6 +496,17 @@ export function AgentChat({
               {chatHistoryEnabled && sessionless && isEmpty && !isResuming ? (
                 <RecentSessions />
               ) : null}
+              {savedMessages.length > 0 && isEmpty ? (
+                <section aria-label="Saved chat">
+                  {savedMessages.map((saved) => (
+                    <Message from={saved.role} key={saved.id}>
+                      <MessageContent>
+                        <MessageResponse caret="block">{saved.content}</MessageResponse>
+                      </MessageContent>
+                    </Message>
+                  ))}
+                </section>
+              ) : null}
               {agent.messages.map((message) =>
                 showPendingThinking &&
                 isPendingAssistantShell &&
@@ -424,6 +517,7 @@ export function AgentChat({
                     message={message}
                     questionsFor={questionsFor}
                     view={agent.view}
+                    voiceEnabled={voiceEnabled}
                     onAnswers={async (answers) => {
                       setCancellationError(undefined);
                       await agent.respond(answers).catch((cause: unknown) => {
@@ -460,6 +554,14 @@ export function AgentChat({
                 : "border-[color:var(--brand-purple)]/40 bg-[#0a0512d9] backdrop-blur-2xl",
             )}
           >
+            {messageError ? (
+              <p
+                className="mx-2 mt-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+                role="alert"
+              >
+                {messageError}
+              </p>
+            ) : null}
             <div className="px-2 pt-2">
               <BuildTimer state={buildTimer} />
             </div>
@@ -520,33 +622,29 @@ function HeroStat({
 }
 
 function ComposerAction({
-  hasInputText,
   canCancel,
   isResuming,
   onCancel,
 }: {
-  readonly hasInputText: boolean;
   readonly canCancel: boolean;
   readonly isResuming: boolean;
   readonly onCancel: () => void;
 }) {
-  const attachments = usePromptInputAttachments();
-  const canSubmit = hasInputText || attachments.files.length > 0;
-
-  if (!canCancel || canSubmit) {
-    return <PromptInputSubmit disabled={isResuming} />;
+  // One message at a time: while a reply streams the button is Stop, not Send.
+  if (canCancel) {
+    return (
+      <PromptInputButton
+        aria-label="Stop"
+        className="absolute right-2.5 bottom-2.5"
+        onClick={onCancel}
+        variant="outline"
+      >
+        <SquareIcon className="size-3 fill-current" />
+      </PromptInputButton>
+    );
   }
 
-  return (
-    <PromptInputButton
-      aria-label="Stop"
-      className="absolute right-2.5 bottom-2.5"
-      onClick={onCancel}
-      variant="outline"
-    >
-      <SquareIcon className="size-3 fill-current" />
-    </PromptInputButton>
-  );
+  return <PromptInputSubmit disabled={isResuming} />;
 }
 
 function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly token: string } }) {
@@ -695,7 +793,7 @@ function activityLabel(activity: Activity): string {
     case "compacting":
       return "Compacting the conversation";
     default:
-      return "Thinking";
+      return "Toby is typing…";
   }
 }
 

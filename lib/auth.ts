@@ -14,7 +14,9 @@ const PRODUCTION_ALLOWED_HOSTS = [
 
 function getAllowedHosts(): string[] {
   if (process.env.NODE_ENV === "development") {
-    return developmentAllowedHosts();
+    // The local agent runtime calls back into these routes from a loopback port it
+    // picks at start-up, so any loopback port is trusted here, and only here.
+    return [...developmentAllowedHosts(), "localhost:*", "127.0.0.1:*", "[::1]:*"];
   }
   const deploymentHosts = [
     process.env.VERCEL_URL,

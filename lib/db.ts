@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { CHAT_MESSAGES_SQL } from "../db/chat-messages-schema";
 import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema";
 import { SUPABASE_CA_CERTS } from "../db/supabase-ca";
 import * as httpDatabase from "./db-http";
@@ -95,6 +96,92 @@ function getPool(): Pool {
  */
 export function getDatabasePool(): Pool {
   return getPool();
+}
+
+export type ChatMessageRecord = {
+  readonly content: string;
+  readonly createdAt: string;
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly sessionId: string | null;
+};
+
+let chatMessagesReady: Promise<void> | undefined;
+
+/** Creates the message table once per process, on first use. */
+function ensureChatMessagesSchema(): Promise<void> {
+  chatMessagesReady ??= getPool()
+    .query(CHAT_MESSAGES_SQL)
+    .then(() => undefined)
+    .catch((cause: unknown) => {
+      // A failed attempt must not poison the process: the next attempt tries again.
+      chatMessagesReady = undefined;
+      throw cause;
+    });
+  return chatMessagesReady;
+}
+
+/** Saves one message for one user. Returns the row id. */
+export async function saveChatMessage(input: {
+  readonly content: string;
+  readonly role: "user" | "assistant";
+  readonly sessionId: string | null;
+  readonly userEmail: string;
+}): Promise<string> {
+  requireDirectDatabase();
+  await ensureChatMessagesSchema();
+
+  // Reopening a saved conversation delivers its replies again. The same reply in
+  // the same session is one row, however many times the page reads it.
+  if (input.role === "assistant" && input.sessionId !== null) {
+    const existing = await getPool().query<{ id: string }>(
+      `select id from chat_messages
+        where session_id = $1 and role = 'assistant' and content = $2
+        limit 1`,
+      [input.sessionId, input.content],
+    );
+    if (existing.rows[0] !== undefined) return existing.rows[0].id;
+  }
+
+  const id = `msg_${randomUUID().replaceAll("-", "")}`;
+  await getPool().query(
+    `insert into chat_messages (id, user_email, session_id, role, content)
+     values ($1, $2, $3, $4, $5)`,
+    [id, input.userEmail, input.sessionId, input.role, input.content],
+  );
+  return id;
+}
+
+/** The newest messages for one user, oldest first so they read in order. */
+export async function listChatMessages(
+  userEmail: string,
+  limit = 50,
+): Promise<ChatMessageRecord[]> {
+  requireDirectDatabase();
+  await ensureChatMessagesSchema();
+
+  const { rows } = await getPool().query<{
+    content: string;
+    created_at: Date;
+    id: string;
+    role: "user" | "assistant";
+    session_id: string | null;
+  }>(
+    `select id, session_id, role, content, created_at
+       from chat_messages
+      where user_email = $1
+      order by created_at desc, id desc
+      limit $2`,
+    [userEmail, Math.min(Math.max(limit, 1), 200)],
+  );
+
+  return rows.reverse().map((row) => ({
+    content: row.content,
+    createdAt: row.created_at.toISOString(),
+    id: row.id,
+    role: row.role,
+    sessionId: row.session_id,
+  }));
 }
 
 /** Records a started chat session. Returns false when the row already exists. */

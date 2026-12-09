@@ -24,6 +24,7 @@ import {
   XCircleIcon,
 } from "lucide-react";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import { VoicePlayButton } from "./voice-play-button";
 import { BashToolContent, ToolInput, ToolOutput } from "@/components/ai-elements/tool";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,8 +71,15 @@ type Step = Extract<EveMessagePart, { type: "reasoning" | "tool" }>;
 export function AgentMessage({
   message,
   view,
+  voiceEnabled,
   ...asks
-}: Asks & { readonly message: EveMessage; readonly view: SessionView }) {
+}: Asks & {
+  readonly message: EveMessage;
+  readonly view: SessionView;
+  readonly voiceEnabled: boolean;
+}) {
+  const reply = message.role === "assistant" ? settledText(message.parts) : "";
+
   return (
     <Message
       data-optimistic={message.metadata?.optimistic ? "true" : undefined}
@@ -85,9 +93,22 @@ export function AgentMessage({
             <AgentMessagePart asks={asks} key={partKey(block, index)} part={block} />
           ),
         )}
+        {reply.length > 0 ? (
+          <div className="mt-1">
+            <VoicePlayButton enabled={voiceEnabled} text={reply} />
+          </div>
+        ) : null}
       </MessageContent>
     </Message>
   );
+}
+
+/** The reply text once it has stopped streaming, so the button reads a whole answer. */
+function settledText(parts: readonly EveMessagePart[]): string {
+  return parts
+    .flatMap((part) => (part.type === "text" && part.state !== "streaming" ? [part.text] : []))
+    .join("\n")
+    .trim();
 }
 
 /**
