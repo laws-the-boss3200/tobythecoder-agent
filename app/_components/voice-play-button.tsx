@@ -8,26 +8,39 @@ type State = "idle" | "loading" | "playing" | "failed";
 
 /**
  * Plays one reply in Toby's voice. With the voice env vars unset the server says
- * `enabled: false` and this renders nothing at all.
+ * `enabled: false` and this renders nothing at all. A second press stops the audio.
  */
-export function VoicePlayButton({ enabled, text }: { readonly enabled: boolean; readonly text: string }) {
+export function VoicePlayButton({
+  enabled,
+  text,
+}: {
+  readonly enabled: boolean;
+  readonly text: string;
+}) {
   const [state, setState] = useState<State>("idle");
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
 
+  function release() {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    if (urlRef.current !== null) {
+      URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+    }
+  }
+
   // A reply can leave the page while its audio still plays.
-  useEffect(
-    () => () => {
-      audioRef.current?.pause();
-      if (urlRef.current !== null) URL.revokeObjectURL(urlRef.current);
-    },
-    [],
-  );
+  useEffect(() => release, []);
 
   if (!enabled) return null;
 
+  function stop() {
+    release();
+    setState("idle");
+  }
+
   async function play() {
-    if (state === "loading" || state === "playing") return;
     setState("loading");
     try {
       const response = await fetch("/api/voice", {
@@ -41,12 +54,10 @@ export function VoicePlayButton({ enabled, text }: { readonly enabled: boolean; 
       urlRef.current = url;
       const audio = new Audio(url);
       audioRef.current = audio;
-      const release = () => {
-        URL.revokeObjectURL(url);
-        if (urlRef.current === url) urlRef.current = null;
+      audio.onended = () => {
+        release();
         setState("idle");
       };
-      audio.onended = release;
       audio.onerror = () => {
         release();
         setState("failed");
@@ -55,21 +66,24 @@ export function VoicePlayButton({ enabled, text }: { readonly enabled: boolean; 
       await audio.play();
       setState("playing");
     } catch {
+      release();
       setState("failed");
     }
   }
 
+  const playing = state === "playing";
+
   return (
     <span className="inline-flex items-center gap-2">
       <Button
-        aria-label={state === "playing" ? "Speaking" : "Play this reply aloud"}
+        aria-label={playing ? "Stop the voice" : "Play this reply aloud"}
         disabled={state === "loading"}
-        onClick={() => void play()}
+        onClick={() => (playing ? stop() : void play())}
         size="icon-sm"
         type="button"
         variant="ghost"
       >
-        {state === "playing" ? (
+        {playing ? (
           <Volume2Icon aria-hidden="true" className="size-3.5" />
         ) : (
           <PlayIcon aria-hidden="true" className="size-3.5" />
@@ -80,9 +94,9 @@ export function VoicePlayButton({ enabled, text }: { readonly enabled: boolean; 
           Loading voice…
         </span>
       ) : null}
-      {state === "playing" ? (
+      {playing ? (
         <span className="text-xs text-muted-foreground" role="status">
-          Speaking…
+          Speaking… Press again to stop.
         </span>
       ) : null}
       {state === "failed" ? (

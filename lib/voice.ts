@@ -2,10 +2,17 @@
  * Toby's voice, from ElevenLabs. The key and the voice id come from the
  * environment only. With either one missing the feature stays off and the play
  * button is not rendered at all.
+ *
+ * The plan is free: `eleven_turbo_v2_5` works with a premade voice, while
+ * `eleven_multilingual_v2` answers 402 on this plan. The monthly allowance is
+ * 10,000 characters, so only a short piece of each reply is spoken.
  */
 
-/** Longer replies are cut before they reach the provider; the route says so. */
-export const VOICE_MAX_CHARS = 5_000;
+/** Only this much of a reply is spoken, to protect the monthly allowance. */
+export const VOICE_MAX_CHARS = 500;
+
+/** The model proven to work on the free plan with a premade voice. */
+export const VOICE_MODEL_ID = "eleven_turbo_v2_5";
 
 const ELEVENLABS_BASE_URL = "https://api.elevenlabs.io/v1/text-to-speech";
 
@@ -26,12 +33,28 @@ export const VOICE_EMPTY_MESSAGE = "Text is required.";
 
 /** Why a piece of text cannot be spoken, or undefined when it can. */
 export function voiceTextError(text: string): string | undefined {
-  const trimmed = text.trim();
-  if (trimmed.length === 0) return VOICE_EMPTY_MESSAGE;
-  if (trimmed.length > VOICE_MAX_CHARS) {
-    return `Text is longer than ${VOICE_MAX_CHARS} characters.`;
-  }
+  if (text.trim().length === 0) return VOICE_EMPTY_MESSAGE;
   return undefined;
+}
+
+/**
+ * The part of a reply that is spoken: about 500 characters, cut at the last
+ * sentence end inside the limit so the audio stops at a natural place.
+ */
+export function spokenText(text: string): string {
+  const trimmed = text.replace(/\s+/g, " ").trim();
+  if (trimmed.length <= VOICE_MAX_CHARS) return trimmed;
+
+  const window = trimmed.slice(0, VOICE_MAX_CHARS + 1);
+  const sentenceEnd = Math.max(
+    window.lastIndexOf(". "),
+    window.lastIndexOf("! "),
+    window.lastIndexOf("? "),
+  );
+  if (sentenceEnd > 0) return window.slice(0, sentenceEnd + 1).trim();
+
+  const space = window.lastIndexOf(" ");
+  return (space > 0 ? window.slice(0, space) : trimmed.slice(0, VOICE_MAX_CHARS)).trim();
 }
 
 /** Both values, trimmed. A blank value is the same as a missing one. */
@@ -83,7 +106,7 @@ export async function voiceResponseFor({
     const speech = await synthesizeSpeech({
       ...(fetchImpl ? { fetchImpl } : {}),
       apiKey: config.apiKey,
-      text: text.trim(),
+      text: spokenText(text),
       voiceId: config.voiceId,
     });
     return { audio: speech.audio, kind: "audio", status: 200 };
@@ -109,7 +132,7 @@ export async function synthesizeSpeech({
   readonly fetchImpl?: typeof fetch;
 }): Promise<{ readonly audio: Uint8Array; readonly contentType: string }> {
   const response = await fetchImpl(`${ELEVENLABS_BASE_URL}/${encodeURIComponent(voiceId)}`, {
-    body: JSON.stringify({ model_id: "eleven_multilingual_v2", text }),
+    body: JSON.stringify({ model_id: VOICE_MODEL_ID, text }),
     headers: {
       accept: "audio/mpeg",
       "content-type": "application/json",

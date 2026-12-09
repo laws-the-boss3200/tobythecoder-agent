@@ -67,6 +67,19 @@ type SavedChatMessage = {
   readonly role: "user" | "assistant";
 };
 
+/**
+ * The prompt form clears itself on submit. A blocked message is put back so it
+ * can be shortened instead of typed again.
+ */
+function restoreComposerText(text: string) {
+  requestAnimationFrame(() => {
+    const box = document.querySelector<HTMLTextAreaElement>('textarea[name="message"]');
+    if (!box) return;
+    box.value = text;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 /** Writes one message to the signed-in user's saved conversation. */
 function postChatMessage(input: {
   readonly content: string;
@@ -409,6 +422,7 @@ export function AgentChat({
       const textError = chatMessageError(text);
       if (textError !== undefined) {
         setMessageError(textError);
+        restoreComposerText(text);
         return;
       }
     }

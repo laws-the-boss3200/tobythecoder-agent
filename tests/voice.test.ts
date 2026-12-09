@@ -4,9 +4,11 @@ import { test } from "node:test";
 import {
   isVoiceEnabled,
   readVoiceConfig,
+  spokenText,
   synthesizeSpeech,
   VoiceProviderError,
   VOICE_MAX_CHARS,
+  VOICE_MODEL_ID,
   VOICE_UNCONFIGURED_MESSAGE,
   voiceResponseFor,
   voiceTextError,
@@ -41,7 +43,7 @@ test("the config is trimmed and keeps the env names the app reads", () => {
   });
 });
 
-test("speech sends the reply text to the voice endpoint and returns its audio", async () => {
+test("speech sends the short spoken text with the free-plan model", async () => {
   const calls: { body?: string; headers?: Record<string, string>; url: string }[] = [];
 
   const result = await synthesizeSpeech({
@@ -65,9 +67,10 @@ test("speech sends the reply text to the voice endpoint and returns its audio", 
   assert.equal(calls[0]?.headers?.["xi-api-key"], KEY);
   assert.equal(calls[0]?.headers?.accept, "audio/mpeg");
   assert.deepEqual(JSON.parse(calls[0]?.body ?? "{}"), {
-    model_id: "eleven_multilingual_v2",
+    model_id: "eleven_turbo_v2_5",
     text: "Hello from Toby.",
   });
+  assert.equal(VOICE_MODEL_ID, "eleven_turbo_v2_5");
 });
 
 test("a failed provider answer throws without naming the key", async () => {
@@ -87,14 +90,29 @@ test("a failed provider answer throws without naming the key", async () => {
   );
 });
 
-test("text that cannot be spoken is named, and the limit is stated", () => {
+test("a long reply is trimmed to about 500 characters at a sentence end", () => {
+  assert.equal(VOICE_MAX_CHARS, 500);
+  assert.equal(spokenText("  Short   reply.  "), "Short reply.");
+
+  const long = `${"A sentence that runs on. ".repeat(40)}Final words.`;
+  const spoken = spokenText(long);
+  assert.ok(spoken.length <= VOICE_MAX_CHARS, `got ${spoken.length}`);
+  assert.ok(spoken.endsWith("."), spoken.slice(-20));
+
+  const sentence = "One two three. ".repeat(60);
+  assert.equal(spokenText(sentence).endsWith("."), true);
+
+  // No sentence end inside the limit: cut at a space, never mid-word.
+  const noStops = "word ".repeat(200);
+  const cut = spokenText(noStops);
+  assert.ok(cut.length <= VOICE_MAX_CHARS);
+  assert.equal(cut.endsWith("word"), true);
+});
+
+test("only blank text cannot be spoken", () => {
   assert.equal(voiceTextError("   "), "Text is required.");
   assert.equal(voiceTextError(""), "Text is required.");
-  assert.equal(voiceTextError("a".repeat(VOICE_MAX_CHARS)), undefined);
-  assert.equal(
-    voiceTextError("a".repeat(VOICE_MAX_CHARS + 1)),
-    `Text is longer than ${VOICE_MAX_CHARS} characters.`,
-  );
+  assert.equal(voiceTextError("a".repeat(5_000)), undefined);
 });
 
 test("the route answers 404 while the voice env vars are unset", async () => {
@@ -114,42 +132,35 @@ test("the route answers 401 when nobody is signed in", async () => {
   assert.equal(result.status, 401);
 });
 
-test("the route answers 400 for blank text and for text over the limit", async () => {
+test("the route answers 400 for blank text", async () => {
   const blank = await voiceResponseFor({ config: CONFIG, signedIn: true, text: "   " });
   assert.equal(blank.kind, "json");
   assert.equal(blank.status, 400);
   assert.deepEqual(blank.kind === "json" ? blank.body : null, { error: "Text is required." });
-
-  const long = await voiceResponseFor({
-    config: CONFIG,
-    signedIn: true,
-    text: "b".repeat(VOICE_MAX_CHARS + 1),
-  });
-  assert.equal(long.kind, "json");
-  assert.equal(long.status, 400);
-  assert.deepEqual(long.kind === "json" ? long.body : null, {
-    error: `Text is longer than ${VOICE_MAX_CHARS} characters.`,
-  });
 });
 
-test("the route answers 200 with audio when the provider succeeds", async () => {
+test("the route answers 200 with audio and sends only the short text", async () => {
+  let sent = "";
   const result = await voiceResponseFor({
     config: CONFIG,
-    fetchImpl: async () =>
-      new Response(AUDIO, { headers: { "content-type": "audio/mpeg" }, status: 200 }),
+    fetchImpl: async (_input, init) => {
+      sent = (JSON.parse(String(init?.body)) as { text: string }).text;
+      return new Response(AUDIO, { headers: { "content-type": "audio/mpeg" }, status: 200 });
+    },
     signedIn: true,
-    text: "Hello from Toby.",
+    text: "A long answer. ".repeat(80),
   });
 
   assert.equal(result.kind, "audio");
   assert.equal(result.status, 200);
   assert.deepEqual([...(result.kind === "audio" ? result.audio : [])], [...AUDIO]);
+  assert.ok(sent.length <= VOICE_MAX_CHARS, `sent ${sent.length} characters`);
 });
 
 test("the route answers 502 and a plain line when the provider fails", async () => {
   const result = await voiceResponseFor({
     config: CONFIG,
-    fetchImpl: async () => new Response("nope", { status: 500 }),
+    fetchImpl: async () => new Response("nope", { status: 402 }),
     signedIn: true,
     text: "Hello.",
   });
