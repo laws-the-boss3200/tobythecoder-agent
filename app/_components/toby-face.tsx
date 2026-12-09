@@ -6,7 +6,9 @@ import { cn } from "@/lib/utils";
 import {
   FACE_HIDDEN_MS,
   FACE_VISIBLE_MS,
+  faceSources,
   facesFor,
+  markPngMissing,
   nextFaceIndex,
 } from "@/lib/toby-face";
 
@@ -21,6 +23,12 @@ export function TobyFace({ coding }: { readonly coding: boolean }) {
   const faces = facesFor(coding);
   const [index, setIndex] = useState(0);
   const [visible, setVisible] = useState(true);
+  // A PNG the visitor dropped in public/toby/ can be missing on one face only,
+  // so the count of failed loads is kept per face name.
+  const [failed, setFailed] = useState<{ count: number; name: string }>({
+    count: 0,
+    name: "",
+  });
 
   useEffect(() => {
     const timer = window.setTimeout(
@@ -37,7 +45,10 @@ export function TobyFace({ coding }: { readonly coding: boolean }) {
     return () => window.clearTimeout(timer);
   }, [visible, faces.length]);
 
-  const src = faces[index % faces.length];
+  const name = faces[index % faces.length];
+  const sources = faceSources(name);
+  const misses = failed.name === name ? failed.count : 0;
+  const src = sources[Math.min(misses, sources.length - 1)];
 
   return (
     <div
@@ -45,6 +56,7 @@ export function TobyFace({ coding }: { readonly coding: boolean }) {
       className="pointer-events-none absolute bottom-1.5 left-2 z-10 size-14 select-none sm:size-16"
       data-coding={coding ? "true" : "false"}
       data-expression={src}
+      data-face={name}
       data-testid="toby-face"
     >
       <Image
@@ -55,6 +67,10 @@ export function TobyFace({ coding }: { readonly coding: boolean }) {
           visible ? "opacity-100" : "opacity-0",
         )}
         height={128}
+        onError={() => {
+          markPngMissing(name);
+          setFailed({ count: misses + 1, name });
+        }}
         priority
         src={src}
         width={128}
