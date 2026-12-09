@@ -1,8 +1,8 @@
 import { betterAuth } from 'better-auth';
 import { getVercelOidcToken } from '@vercel/oidc';
+import { developmentAllowedHosts } from './auth-hosts';
 
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
-const DEVELOPMENT_ALLOWED_HOSTS = ['localhost:*', '127.0.0.1:*'];
 // Custom production domains are not part of VERCEL_URL / VERCEL_PROJECT_PRODUCTION_URL,
 // so they have to be trusted explicitly.
 const PRODUCTION_ALLOWED_HOSTS = [
@@ -13,7 +13,7 @@ const PRODUCTION_ALLOWED_HOSTS = [
 
 function getAllowedHosts(): string[] {
   if (process.env.NODE_ENV === 'development') {
-    return DEVELOPMENT_ALLOWED_HOSTS;
+    return developmentAllowedHosts();
   }
   const deploymentHosts = [
     process.env.VERCEL_URL,

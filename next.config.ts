@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   // Allow the hosted preview origin to load dev assets and HMR from this VM.
   allowedDevOrigins: [
     "pv-4443ab363305-agent37-2cf6d7ce-275d-4471-b578-c8b058ea1ecc.freebuff.site",
+    "pv-c88f89623bf4-agent37-37774f4f-d1dc-4926-837c-9608e30a2f45.freebuff.site",
     // A preview session gets a new hostname each time, so allow the preview domains
     // themselves instead of one old host.
     "*.freebuff.site",
