@@ -179,28 +179,21 @@ textarea {
 }
 
 /*
- * A section label: dark matte red, with a soft white sheen at 8% opacity laid
- * over the glyphs. The overlay is the only light on it, so the red stays matte.
+ * A section label: dark matte red, with a soft white sheen at 8% strength. The
+ * sheen is painted into the glyphs only (a gradient clipped to the text), so it
+ * reads as a pearly gloss and never as a light box behind the words.
  */
 @utility section-label {
-  position: relative;
   color: var(--brand-red);
-
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      100deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.9) 45%,
-      transparent 100%
-    );
-    border-radius: inherit;
-    mix-blend-mode: soft-light;
-    opacity: 0.08;
-    pointer-events: none;
-  }
+  background-image: linear-gradient(
+    100deg,
+    var(--brand-red) 0%,
+    color-mix(in srgb, var(--brand-red) 92%, white) 50%,
+    var(--brand-red) 100%
+  );
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 @utility shimmer-none {
