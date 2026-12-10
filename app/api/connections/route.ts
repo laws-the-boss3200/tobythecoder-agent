@@ -13,7 +13,7 @@ import {
   connectCookieSecret,
   fetchRepoForToken,
   isRepoFullName,
-  readGitHubAppCredentials,
+  readGitHubClientId,
   readRequestCookie,
   verifyConnectTicket,
 } from "@/lib/github-connect";
@@ -30,7 +30,7 @@ const TABLE_MISSING_MESSAGE =
 const NO_DATABASE_MESSAGE =
   "Connections are not set up yet: DATABASE_URL is not set on this deployment.";
 const NO_GITHUB_MESSAGE =
-  "GitHub is not set up yet. Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET on this deployment.";
+  "GitHub is not set up yet. Set GITHUB_CLIENT_ID on this deployment.";
 
 const connectInput = z
   .object({ provider: z.literal("github"), repoFullName: z.string().trim().min(3).max(300) })
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
       { headers: NO_STORE, status: 400 },
     );
   }
-  if (!readGitHubAppCredentials()) {
+  if (!readGitHubClientId()) {
     return notSetUp(NO_GITHUB_MESSAGE, "GITHUB_NOT_CONFIGURED");
   }
   if (!isConnectionsDatabaseConfigured()) {

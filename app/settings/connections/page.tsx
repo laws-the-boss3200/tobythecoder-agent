@@ -12,7 +12,7 @@ import {
   listConnections,
   type ConnectionRecord,
 } from "@/lib/connections";
-import { readGitHubAppCredentials } from "@/lib/github-connect";
+import { readGitHubClientId } from "@/lib/github-connect";
 import { readGoogleConnectCredentials } from "@/lib/google-connect";
 import { logger } from "@/lib/logger";
 
@@ -34,7 +34,9 @@ export default async function ConnectionsPage({
   if (!session) unauthorized();
 
   const params = await searchParams;
-  const githubConfigured = readGitHubAppCredentials() !== null;
+  // The device flow needs only the client id, so a deployment with no secret
+  // still offers GitHub.
+  const githubConfigured = readGitHubClientId() !== null;
   const googleConfigured = readGoogleConnectCredentials() !== null;
   const databaseConfigured = isConnectionsDatabaseConfigured();
 
