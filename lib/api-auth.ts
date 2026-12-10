@@ -13,3 +13,14 @@ export async function resolveCaller(request: Request): Promise<Caller> {
   if (!session) return undefined;
   return { email: session.user.email };
 }
+
+/**
+ * The signed-in caller, with no development bypass. Routes that store data for
+ * a person use this one: a local run must answer 401 for a signed-out request
+ * exactly as the deployed app does.
+ */
+export async function resolveSignedInCaller(request: Request): Promise<Caller> {
+  const session = await auth.api.getSession({ headers: request.headers });
+  if (!session) return undefined;
+  return { email: session.user.email };
+}

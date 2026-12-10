@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 import { withEve } from "eve/next";
 
 const nextConfig: NextConfig = {
+  // unauthorized() in a page answers 401 with its own screen. The connections
+  // page uses it, so a signed-out request is refused instead of redirected.
+  experimental: {
+    authInterrupts: true,
+  },
   // Allow the hosted preview origin to load dev assets and HMR from this VM.
   allowedDevOrigins: [
     "pv-4443ab363305-agent37-2cf6d7ce-275d-4471-b578-c8b058ea1ecc.freebuff.site",
