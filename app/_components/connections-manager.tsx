@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 export type ConnectionView = {
   readonly createdAt: string;
   readonly id: string;
+  readonly label: string | null;
   readonly provider: string;
   readonly providerAccount: string | null;
-  readonly repoFullName: string;
+  readonly repoFullName: string | null;
 };
 
 type RepoView = {
@@ -31,15 +32,19 @@ const IDLE_PILL = `${PILL} border-white/20 text-white/80`;
 
 export function ConnectionsManager({
   githubConfigured,
+  googleConfigured,
+  googleJustConnected,
   initialConnections,
   startPicker,
 }: {
   readonly githubConfigured: boolean;
+  readonly googleConfigured: boolean;
+  readonly googleJustConnected: boolean;
   readonly initialConnections: readonly ConnectionView[];
   readonly startPicker: boolean;
 }) {
   const [connections, setConnections] = useState<ConnectionView[]>([...initialConnections]);
-  const [open, setOpen] = useState(startPicker);
+  const [open, setOpen] = useState(startPicker || googleJustConnected);
   const [picking, setPicking] = useState(startPicker);
   const [repos, setRepos] = useState<RepoView[] | null>(null);
   const [reposLoading, setReposLoading] = useState(false);
@@ -48,10 +53,13 @@ export function ConnectionsManager({
   const [notice, setNotice] = useState<Notice | null>(
     startPicker
       ? { text: "GitHub is authorised. Pick one repository to connect.", tone: "ok" }
-      : null,
+      : googleJustConnected
+        ? { text: "Gmail and Google Calendar are connected.", tone: "ok" }
+        : null,
   );
 
   const github = connections.find((connection) => connection.provider === "github");
+  const google = connections.find((connection) => connection.provider === "google");
 
   const loadRepos = useCallback(async () => {
     setReposLoading(true);
@@ -83,7 +91,7 @@ export function ConnectionsManager({
   }, [loadRepos, picking]);
 
   async function startGitHub() {
-    setPending("start");
+    setPending("start-github");
     setNotice(null);
     try {
       const response = await fetch("/api/connections/github/start", {
@@ -92,6 +100,26 @@ export function ConnectionsManager({
       const body = (await response.json().catch(() => ({}))) as { error?: string; url?: string };
       if (!response.ok || typeof body.url !== "string") {
         setNotice({ text: body.error ?? `GitHub could not start (${response.status}).`, tone: "error" });
+        setPending(null);
+        return;
+      }
+      window.location.assign(body.url);
+    } catch {
+      setNotice({ text: "Could not reach the server. Nothing was changed.", tone: "error" });
+      setPending(null);
+    }
+  }
+
+  async function startGoogle() {
+    setPending("start-google");
+    setNotice(null);
+    try {
+      const response = await fetch("/api/connections/google/start", {
+        headers: { accept: "application/json" },
+      });
+      const body = (await response.json().catch(() => ({}))) as { error?: string; url?: string };
+      if (!response.ok || typeof body.url !== "string") {
+        setNotice({ text: body.error ?? `Google could not start (${response.status}).`, tone: "error" });
         setPending(null);
         return;
       }
@@ -132,20 +160,24 @@ export function ConnectionsManager({
     }
   }
 
-  async function disconnect() {
-    setPending("remove");
+  async function disconnect(provider: "github" | "google") {
+    setPending(`remove-${provider}`);
     setNotice(null);
     try {
-      const response = await fetch("/api/connections?provider=github", { method: "DELETE" });
+      const response = await fetch(`/api/connections?provider=${provider}`, { method: "DELETE" });
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok && response.status !== 404) {
         setNotice({ text: body.error ?? `Removing failed with ${response.status}.`, tone: "error" });
         return;
       }
-      setConnections((current) => current.filter((item) => item.provider !== "github"));
-      setRepos(null);
-      setPicking(false);
-      setNotice({ text: "GitHub disconnected.", tone: "ok" });
+      setConnections((current) => current.filter((item) => item.provider !== provider));
+      if (provider === "github") {
+        setRepos(null);
+        setPicking(false);
+        setNotice({ text: "GitHub disconnected.", tone: "ok" });
+      } else {
+        setNotice({ text: "Google disconnected.", tone: "ok" });
+      }
     } catch {
       setNotice({ text: "Could not reach the server. Nothing was removed.", tone: "error" });
     } finally {
@@ -154,6 +186,7 @@ export function ConnectionsManager({
   }
 
   const busy = pending !== null;
+  const googleLabel = google?.label ?? google?.providerAccount ?? "this account";
 
   return (
     <div className="mt-10 flex flex-col gap-6">
@@ -167,43 +200,70 @@ export function ConnectionsManager({
           </span>
         </div>
 
-        {github ? (
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-            <li className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold text-white">GitHub</h3>
-                <span className={CONNECTED_PILL}>Connected</span>
-              </div>
-              <a
-                className="text-sm font-medium break-words text-white underline decoration-[color:var(--brand-gold)] underline-offset-4"
-                href={`https://github.com/${github.repoFullName}`}
-                rel="noreferrer"
-                target="_blank"
-              >
-                {github.repoFullName}
-              </a>
-              <p className="text-xs text-white/70">
-                Account {github.providerAccount ?? "connected"} · one repository
-              </p>
-              <div>
-                <Button
-                  className="mt-1 border-white/20 bg-white/[0.06] text-white hover:bg-white/10"
-                  disabled={busy}
-                  onClick={disconnect}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  {pending === "remove" ? "Removing…" : "Remove"}
-                </Button>
-              </div>
-            </li>
-          </ul>
-        ) : (
+        {connections.length === 0 ? (
           <p className="mt-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-sm text-white">
             No connection yet. Use <strong className="font-semibold">+ Add connection</strong> to
-            connect GitHub.
+            connect an integration.
           </p>
+        ) : (
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            {github ? (
+              <li className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-white">GitHub</h3>
+                  <span className={CONNECTED_PILL}>Connected</span>
+                </div>
+                {github.repoFullName ? (
+                  <a
+                    className="text-sm font-medium break-words text-white underline decoration-[color:var(--brand-gold)] underline-offset-4"
+                    href={`https://github.com/${github.repoFullName}`}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    {github.repoFullName}
+                  </a>
+                ) : null}
+                <p className="text-xs text-white/70">
+                  Account {github.providerAccount ?? "connected"} · one repository
+                </p>
+                <div>
+                  <Button
+                    className="mt-1 border-white/20 bg-white/[0.06] text-white hover:bg-white/10"
+                    disabled={busy}
+                    onClick={() => void disconnect("github")}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {pending === "remove-github" ? "Removing…" : "Remove"}
+                  </Button>
+                </div>
+              </li>
+            ) : null}
+
+            {google ? (
+              <li className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-white">Google</h3>
+                  <span className={CONNECTED_PILL}>Connected</span>
+                </div>
+                <p className="text-sm font-medium break-words text-white">{googleLabel}</p>
+                <p className="text-xs text-white/70">Gmail and Calendar · read only</p>
+                <div>
+                  <Button
+                    className="mt-1 border-white/20 bg-white/[0.06] text-white hover:bg-white/10"
+                    disabled={busy}
+                    onClick={() => void disconnect("google")}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {pending === "remove-google" ? "Removing…" : "Remove"}
+                  </Button>
+                </div>
+              </li>
+            ) : null}
+          </ul>
         )}
       </section>
 
@@ -211,9 +271,7 @@ export function ConnectionsManager({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold tracking-tight text-white">Add a connection</h2>
-            <p className="mt-1 text-sm text-white/70">
-              Available integrations. GitHub is the first one.
-            </p>
+            <p className="mt-1 text-sm text-white/70">Available integrations.</p>
           </div>
           <Button
             aria-controls="available-integrations-list"
@@ -231,7 +289,84 @@ export function ConnectionsManager({
 
         {open ? (
           <ul className="mt-4 flex flex-col gap-3" id="available-integrations-list">
-            <li className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <li
+              className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between"
+              data-provider="gmail"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white">Gmail</p>
+                <p className="text-xs text-white/70">Read-only access to your mail.</p>
+                {!googleConfigured ? (
+                  <p className="mt-2 text-xs text-white/70">
+                    Not set up yet. The owner must set GOOGLE_CONNECT_CLIENT_ID and
+                    GOOGLE_CONNECT_CLIENT_SECRET.
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                <span className={google ? CONNECTED_PILL : IDLE_PILL}>
+                  {!googleConfigured ? "Not set up yet" : google ? "Connected" : "Not connected"}
+                </span>
+                {!googleConfigured ? null : google ? (
+                  <Button
+                    className="border-white/20 bg-white/[0.06] text-white hover:bg-white/10"
+                    disabled={busy}
+                    onClick={() => void disconnect("google")}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {pending === "remove-google" ? "Disconnecting…" : "Disconnect"}
+                  </Button>
+                ) : (
+                  <Button disabled={busy} onClick={startGoogle} size="sm" type="button">
+                    {pending === "start-google" ? "Opening Google…" : "Connect"}
+                  </Button>
+                )}
+              </div>
+            </li>
+
+            <li
+              className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between"
+              data-provider="google-calendar"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white">Google Calendar</p>
+                <p className="text-xs text-white/70">Read-only access to your events.</p>
+                {!googleConfigured ? (
+                  <p className="mt-2 text-xs text-white/70">
+                    Not set up yet. The owner must set GOOGLE_CONNECT_CLIENT_ID and
+                    GOOGLE_CONNECT_CLIENT_SECRET.
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                <span className={google ? CONNECTED_PILL : IDLE_PILL}>
+                  {!googleConfigured ? "Not set up yet" : google ? "Connected" : "Not connected"}
+                </span>
+                {!googleConfigured ? null : google ? (
+                  <Button
+                    className="border-white/20 bg-white/[0.06] text-white hover:bg-white/10"
+                    disabled={busy}
+                    onClick={() => void disconnect("google")}
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    {pending === "remove-google" ? "Disconnecting…" : "Disconnect"}
+                  </Button>
+                ) : (
+                  <Button disabled={busy} onClick={startGoogle} size="sm" type="button">
+                    {pending === "start-google" ? "Opening Google…" : "Connect"}
+                  </Button>
+                )}
+              </div>
+            </li>
+
+            <li
+              className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between"
+              data-provider="github"
+            >
               <div className="min-w-0">
                 <p className="text-sm font-medium text-white">GitHub</p>
                 <p className="text-xs text-white/70">
@@ -251,24 +386,35 @@ export function ConnectionsManager({
                   <Button
                     className="border-white/20 bg-white/[0.06] text-white hover:bg-white/10"
                     disabled={busy}
-                    onClick={disconnect}
+                    onClick={() => void disconnect("github")}
                     size="sm"
                     type="button"
                     variant="outline"
                   >
-                    {pending === "remove" ? "Disconnecting…" : "Disconnect"}
+                    {pending === "remove-github" ? "Disconnecting…" : "Disconnect"}
                   </Button>
                 ) : (
-                  <Button
-                    disabled={busy}
-                    onClick={startGitHub}
-                    size="sm"
-                    type="button"
-                  >
-                    {pending === "start" ? "Opening GitHub…" : "Connect"}
+                  <Button disabled={busy} onClick={startGitHub} size="sm" type="button">
+                    {pending === "start-github" ? "Opening GitHub…" : "Connect"}
                   </Button>
                 )}
               </div>
+            </li>
+
+            <li className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between" data-provider="slack">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white">Slack</p>
+                <p className="text-xs text-white/70">Not set up yet.</p>
+              </div>
+              <span className={IDLE_PILL}>Not set up yet</span>
+            </li>
+
+            <li className="flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between" data-provider="notion">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white">Notion</p>
+                <p className="text-xs text-white/70">Not set up yet.</p>
+              </div>
+              <span className={IDLE_PILL}>Not set up yet</span>
             </li>
           </ul>
         ) : null}
