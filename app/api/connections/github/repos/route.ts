@@ -4,7 +4,7 @@ import {
   CONNECT_TICKET_COOKIE,
   connectCookieSecret,
   fetchViewerRepos,
-  readGitHubAppCredentials,
+  readGitHubClientId,
   readRequestCookie,
   verifyConnectTicket,
 } from "@/lib/github-connect";
@@ -24,12 +24,11 @@ export async function GET(request: Request) {
       { headers: NO_STORE, status: 401 },
     );
   }
-  if (!readGitHubAppCredentials()) {
+  if (!readGitHubClientId()) {
     return NextResponse.json(
       {
         code: "GITHUB_NOT_CONFIGURED",
-        error:
-          "GitHub is not set up yet. Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET on this deployment.",
+        error: "GitHub is not set up yet. Set GITHUB_CLIENT_ID on this deployment.",
       },
       { headers: NO_STORE, status: 503 },
     );
