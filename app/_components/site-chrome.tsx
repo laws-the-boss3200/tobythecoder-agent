@@ -39,6 +39,12 @@ export function SiteHeader() {
             Storage
           </Link>
           <Link
+            className="hidden text-white transition hover:text-[color:var(--brand-gold)] focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)] sm:inline"
+            href="/settings/connections"
+          >
+            Connections
+          </Link>
+          <Link
             className="rounded-full border border-white/20 px-4 py-1.5 text-white transition hover:border-[color:var(--brand-gold)] hover:text-white focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
             href="/login"
           >
