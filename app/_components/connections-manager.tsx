@@ -26,6 +26,14 @@ type RepoView = {
 
 type Notice = { readonly text: string; readonly tone: "ok" | "error" };
 
+/** What GitHub sends back when the device flow starts instead of a consent URL. */
+type DevicePrompt = {
+  readonly expiresIn: number;
+  readonly interval: number;
+  readonly userCode: string;
+  readonly verificationUri: string;
+};
+
 const PILL = "rounded-full border px-3 py-1 text-xs";
 const CONNECTED_PILL = `${PILL} border-[color:var(--brand-gold)]/60 text-white`;
 const IDLE_PILL = `${PILL} border-white/20 text-white/80`;
@@ -50,6 +58,9 @@ export function ConnectionsManager({
   const [reposLoading, setReposLoading] = useState(false);
   const [reposError, setReposError] = useState<string>();
   const [pending, setPending] = useState<string | null>(null);
+  const [device, setDevice] = useState<DevicePrompt | null>(null);
+  const [deviceMessage, setDeviceMessage] = useState("");
+  const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(
     startPicker
       ? { text: "GitHub is authorised. Pick one repository to connect.", tone: "ok" }
@@ -90,16 +101,117 @@ export function ConnectionsManager({
     if (picking) void loadRepos();
   }, [loadRepos, picking]);
 
+  // Poll the device route on GitHub's interval until it answers. A slow_down
+  // answer adds five seconds to the wait; the wait stops at expires_in.
+  useEffect(() => {
+    if (!device) return;
+    let cancelled = false;
+    let waitMs = Math.max(5, device.interval) * 1000;
+    const deadlineMs = Date.now() + device.expiresIn * 1000;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const poll = async () => {
+      if (cancelled) return;
+      if (Date.now() >= deadlineMs) {
+        setDevice(null);
+        setDeviceMessage("That code expired. Press Connect to get a new one.");
+        return;
+      }
+
+      let body: { error?: string; login?: string; status?: string } = {};
+      try {
+        const response = await fetch("/api/connections/github/device", { method: "POST" });
+        body = (await response.json().catch(() => ({}))) as typeof body;
+        if (!response.ok) {
+          setDevice(null);
+          setDeviceMessage(body.error ?? `GitHub could not check the code (${response.status}).`);
+          return;
+        }
+      } catch {
+        setDevice(null);
+        setDeviceMessage("Could not reach the server. Press Connect to try again.");
+        return;
+      }
+      if (cancelled) return;
+
+      if (body.status === "ok") {
+        setDevice(null);
+        setDeviceMessage("GitHub is authorised.");
+        window.location.assign("/settings/connections?github=choose");
+        return;
+      }
+      if (body.status === "slow_down") {
+        waitMs += 5_000;
+        setDeviceMessage("GitHub asked to wait a little longer. Still waiting…");
+      } else if (body.status === "expired") {
+        setDevice(null);
+        setDeviceMessage(body.error ?? "That code expired. Press Connect to get a new one.");
+        return;
+      } else if (body.status === "denied") {
+        setDevice(null);
+        setDeviceMessage(body.error ?? "GitHub access was not granted. Press Connect to try again.");
+        return;
+      } else if (body.status === "error") {
+        setDevice(null);
+        setDeviceMessage(body.error ?? "GitHub could not check the code.");
+        return;
+      } else {
+        setDeviceMessage("Waiting for you to enter the code on GitHub…");
+      }
+
+      timer = setTimeout(() => void poll(), waitMs);
+    };
+
+    timer = setTimeout(() => void poll(), waitMs);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [device]);
+
   async function startGitHub() {
     setPending("start-github");
     setNotice(null);
+    setDevice(null);
+    setDeviceMessage("");
+    setCopied(false);
     try {
       const response = await fetch("/api/connections/github/start", {
         headers: { accept: "application/json" },
       });
-      const body = (await response.json().catch(() => ({}))) as { error?: string; url?: string };
-      if (!response.ok || typeof body.url !== "string") {
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        expires_in?: number;
+        interval?: number;
+        mode?: string;
+        url?: string;
+        user_code?: string;
+        verification_uri?: string;
+      };
+      if (!response.ok) {
         setNotice({ text: body.error ?? `GitHub could not start (${response.status}).`, tone: "error" });
+        setPending(null);
+        return;
+      }
+      if (
+        body.mode === "device" &&
+        typeof body.user_code === "string" &&
+        typeof body.verification_uri === "string" &&
+        typeof body.expires_in === "number" &&
+        typeof body.interval === "number"
+      ) {
+        setDevice({
+          expiresIn: body.expires_in,
+          interval: body.interval,
+          userCode: body.user_code,
+          verificationUri: body.verification_uri,
+        });
+        setDeviceMessage("Waiting for you to enter the code on GitHub…");
+        setPending(null);
+        return;
+      }
+      if (typeof body.url !== "string") {
+        setNotice({ text: `GitHub did not send a consent link (${response.status}).`, tone: "error" });
         setPending(null);
         return;
       }
@@ -107,6 +219,18 @@ export function ConnectionsManager({
     } catch {
       setNotice({ text: "Could not reach the server. Nothing was changed.", tone: "error" });
       setPending(null);
+    }
+  }
+
+  async function copyDeviceCode() {
+    if (!device) return;
+    try {
+      await navigator.clipboard.writeText(device.userCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2_000);
+    } catch {
+      setCopied(false);
+      setDeviceMessage("Could not copy. Select the code and copy it yourself.");
     }
   }
 
@@ -374,7 +498,7 @@ export function ConnectionsManager({
                 </p>
                 {!githubConfigured ? (
                   <p className="mt-2 text-xs text-white/70">
-                    Not set up yet. The owner must set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.
+                    Not set up yet. The owner must set GITHUB_CLIENT_ID.
                   </p>
                 ) : null}
               </div>
@@ -394,8 +518,17 @@ export function ConnectionsManager({
                     {pending === "remove-github" ? "Disconnecting…" : "Disconnect"}
                   </Button>
                 ) : (
-                  <Button disabled={busy} onClick={startGitHub} size="sm" type="button">
-                    {pending === "start-github" ? "Opening GitHub…" : "Connect"}
+                  <Button
+                    disabled={busy || device !== null}
+                    onClick={startGitHub}
+                    size="sm"
+                    type="button"
+                  >
+                    {device
+                      ? "Waiting for GitHub…"
+                      : pending === "start-github"
+                        ? "Opening GitHub…"
+                        : "Connect"}
                   </Button>
                 )}
               </div>
@@ -417,6 +550,38 @@ export function ConnectionsManager({
               <span className={IDLE_PILL}>Not set up yet</span>
             </li>
           </ul>
+        ) : null}
+
+        {device ? (
+          <div
+            className="mt-5 rounded-xl border border-[color:var(--brand-gold)]/40 bg-black/30 p-4"
+            data-provider="github-device"
+          >
+            <p className="text-sm font-medium text-white">Enter this code on GitHub:</p>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <span className="font-mono text-3xl font-semibold tracking-[0.2em] break-all text-white">
+                {device.userCode}
+              </span>
+              <Button onClick={() => void copyDeviceCode()} size="sm" type="button" variant="outline">
+                {copied ? "Copied" : "Copy code"}
+              </Button>
+            </div>
+            <p className="mt-3 text-sm text-white/80">
+              Open{" "}
+              <a
+                className="text-white underline decoration-[color:var(--brand-gold)] underline-offset-4"
+                href={device.verificationUri}
+                rel="noreferrer"
+                target="_blank"
+              >
+                {device.verificationUri}
+              </a>{" "}
+              and paste the code.
+            </p>
+            <p aria-live="polite" className="mt-2 text-sm text-white" role="status">
+              {deviceMessage}
+            </p>
+          </div>
         ) : null}
 
         {picking && githubConfigured && !github ? (
