@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ClientError, type MessagePart } from "eve/client";
+import { ClientError } from "eve/client";
 import {
   activeTurn,
   activity,
@@ -28,6 +28,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import {
+  CHAT_ATTACHMENT_ACCEPT,
+  MAX_CHAT_ATTACHMENTS,
+  MAX_CHAT_ATTACHMENT_BYTES,
+  type ChatAttachmentView,
+} from "@/lib/chat-attachment";
 import { chatMessageError } from "@/lib/chat-message";
 import { draftReceipt, humanDuration, type ReceiptDraft } from "@/lib/turn-receipt";
 import { classifyTask, explainTiming, measureSteps } from "@/lib/build-timing";
@@ -40,6 +46,8 @@ import {
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import {
   PromptInput,
+  PromptInputAddButton,
+  PromptInputAttachmentChips,
   PromptInputButton,
   type PromptInputMessage,
   PromptInputSubmit,
@@ -50,6 +58,7 @@ import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
 import { AgentMessage } from "./agent-message";
 import { BuildTimer, type BuildTimerState } from "./build-timer";
+import { ChatAttachments } from "./chat-attachments";
 import { ElectrifiedBackground } from "./electrified-background";
 import { RecentSessions } from "./recent-sessions";
 import { TobyFace } from "./toby-face";
@@ -61,6 +70,7 @@ const AGENT_NAME = WEB_CHAT_AGENT ?? DEFAULT_AGENT_NAME;
 
 /** One saved message from the user's conversation in Postgres. */
 type SavedChatMessage = {
+  readonly attachments?: readonly ChatAttachmentView[];
   readonly content: string;
   readonly createdAt: string;
   readonly id: string;
@@ -81,16 +91,48 @@ function restoreComposerText(text: string) {
 }
 
 /** Writes one message to the signed-in user's saved conversation. */
-function postChatMessage(input: {
+async function postChatMessage(input: {
   readonly content: string;
   readonly role: "user" | "assistant";
   readonly sessionId: string | null;
-}) {
-  void fetch("/api/chat-messages", {
-    body: JSON.stringify(input),
-    headers: { "content-type": "application/json" },
-    method: "POST",
-  }).catch(() => undefined);
+}): Promise<string | undefined> {
+  try {
+    const response = await fetch("/api/chat-messages", {
+      body: JSON.stringify(input),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    if (!response.ok) return undefined;
+    const body = (await response.json().catch(() => null)) as { id?: unknown } | null;
+    return typeof body?.id === "string" ? body.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Stores the chosen files against the message that was just saved. The composer
+ * holds each choice as a data: URL, so the bytes travel back out from there.
+ */
+async function uploadChatAttachments(
+  files: PromptInputMessage["files"],
+  messageId: string,
+): Promise<ChatAttachmentView[]> {
+  const form = new FormData();
+  form.append("messageId", messageId);
+  for (const file of files) {
+    const blob = await (await fetch(file.url)).blob();
+    form.append("files", blob, file.filename ?? "attachment");
+  }
+
+  const response = await fetch("/api/chat-attachments", { body: form, method: "POST" });
+  const body = (await response.json().catch(() => null)) as {
+    attachments?: ChatAttachmentView[];
+    error?: string;
+  } | null;
+  if (!response.ok) throw new Error(body?.error ?? "The files did not upload. Try again.");
+  if (!Array.isArray(body?.attachments)) throw new Error("The files did not upload. Try again.");
+  return body.attachments;
 }
 
 export function AgentChat({
@@ -108,6 +150,11 @@ export function AgentChat({
   const [messageError, setMessageError] = useState<string>();
   const [savedMessages, setSavedMessages] = useState<SavedChatMessage[]>([]);
   const savedMessageIds = useRef(new Set<string>());
+  // Files stored for messages this tab sent, keyed by the message eve shows.
+  const pendingAttachments = useRef<{ attachments: ChatAttachmentView[]; text: string }[]>([]);
+  const [attachmentsByMessageId, setAttachmentsByMessageId] = useState<
+    Record<string, readonly ChatAttachmentView[]>
+  >({});
   const [hasInputText, setHasInputText] = useState(false);
   const [receipt, setReceipt] = useState<(ReceiptDraft & { token: string }) | undefined>();
   const [buildTimer, setBuildTimer] = useState<BuildTimerState>({ phase: "idle" });
@@ -329,6 +376,32 @@ export function AgentChat({
     },
   });
 
+  // The saved files wait here until eve shows the message they belong to, then
+  // they are pinned to that message id and never move again.
+  useEffect(() => {
+    if (pendingAttachments.current.length === 0) return;
+    const claimed = new Set<number>();
+    const found: Record<string, ChatAttachmentView[]> = {};
+    for (const message of agent.messages) {
+      if (message.role !== "user") continue;
+      const text = message.parts
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("\n")
+        .trim();
+      const index = pendingAttachments.current.findIndex(
+        (pending, position) => !claimed.has(position) && pending.text === text,
+      );
+      if (index === -1) continue;
+      claimed.add(index);
+      found[message.id] = pendingAttachments.current[index]!.attachments;
+    }
+    if (claimed.size === 0) return;
+    pendingAttachments.current = pendingAttachments.current.filter(
+      (_, index) => !claimed.has(index),
+    );
+    setAttachmentsByMessageId((previous) => ({ ...previous, ...found }));
+  }, [agent.messages]);
+
   // The stored conversation belongs to the account, and it is shown on the new
   // chat page, which has no eve session of its own to resume.
   useEffect(() => {
@@ -355,7 +428,7 @@ export function AgentChat({
         .trim();
       if (text.length === 0) continue;
       savedMessageIds.current.add(message.id);
-      postChatMessage({
+      void postChatMessage({
         content: text,
         role: "assistant",
         sessionId: agent.session?.sessionId ?? null,
@@ -413,8 +486,9 @@ export function AgentChat({
 
   const handleSubmit = async (message: PromptInputMessage) => {
     const text = message.text.trim();
+    const files = message.files;
     if (isResuming || isBusy) return;
-    if (text.length === 0 && message.files.length === 0) {
+    if (text.length === 0 && files.length === 0) {
       setMessageError(chatMessageError(text));
       return;
     }
@@ -428,20 +502,53 @@ export function AgentChat({
     }
 
     setMessageError(undefined);
-    if (chatHistoryEnabled) {
-      postChatMessage({
-        content: text,
+    const sessionForMessage = agent.session?.sessionId ?? null;
+    // A file belongs to a saved message, so the message is saved first when files
+    // are present. If either step fails, the send stops and the composer keeps
+    // its chips: nothing was sent and nothing claims the files were.
+    const prompt =
+      text.length > 0
+        ? text
+        : `Attached: ${files.map((file) => file.filename ?? "file").join(", ")}`;
+
+    if (files.length > 0) {
+      if (!chatHistoryEnabled) {
+        setMessageError("Sending files needs the message store. Try again later.");
+        restoreComposerText(text);
+        throw new Error("Chat history is off, so the files cannot be sent.");
+      }
+      const messageId = await postChatMessage({
+        content: prompt,
         role: "user",
-        sessionId: agent.session?.sessionId ?? null,
+        sessionId: sessionForMessage,
       });
+      if (messageId === undefined) {
+        setMessageError("The message did not save, so the files were not sent. Try again.");
+        restoreComposerText(text);
+        throw new Error("The message did not save.");
+      }
+      try {
+        const stored = await uploadChatAttachments(files, messageId);
+        pendingAttachments.current.push({ attachments: stored, text: prompt });
+      } catch (error) {
+        setMessageError(
+          error instanceof Error ? error.message : "The files did not upload. Try again.",
+        );
+        restoreComposerText(text);
+        throw error;
+      }
+    } else if (chatHistoryEnabled) {
+      // The conversation record is additive: a failed save never blocks a send.
+      void postChatMessage({ content: prompt, role: "user", sessionId: sessionForMessage });
     }
+
     setHasInputText(false);
     setCancellationError(undefined);
     setReceipt(undefined);
-    pendingSessionTitle.current = text.slice(0, 120) || DEFAULT_CHAT_TITLE;
+    pendingSessionTitle.current = prompt.slice(0, 120) || DEFAULT_CHAT_TITLE;
     hasSubmittedMessage.current = true;
     // The timer starts on the send, not when the first token arrives.
-    void startBuildTimer(text);
+    void startBuildTimer(prompt);
     if (agent.session !== undefined) {
       replaceSessionRoute(agent.session.sessionId);
       // A session prewarmed while typing exists before its first message is admitted.
@@ -449,35 +556,35 @@ export function AgentChat({
     }
     const options = turnOpen ? { turnPolicy: "steer" as const } : undefined;
 
-    if (message.files.length === 0) {
-      await agent.send(text, options);
-      return;
-    }
-
-    const parts: MessagePart[] = [];
-    if (text.length > 0) {
-      parts.push({ text, type: "text" });
-    }
-    for (const file of message.files) {
-      parts.push({
-        data: file.url,
-        filename: file.filename,
-        mediaType: file.mediaType,
-        type: "file",
-      });
-    }
-
-    await agent.send(parts, options);
+    await agent.send(prompt, options);
   };
 
   const composer = (
-    <PromptInput onSubmit={handleSubmit}>
+    <PromptInput
+      accept={CHAT_ATTACHMENT_ACCEPT}
+      maxFileSize={MAX_CHAT_ATTACHMENT_BYTES}
+      maxFiles={MAX_CHAT_ATTACHMENTS}
+      multiple
+      onError={(error) =>
+        setMessageError(
+          error.code === "max_file_size"
+            ? "Each file can be up to 5 MB."
+            : error.code === "max_files"
+              ? `Add up to ${MAX_CHAT_ATTACHMENTS} files to one message.`
+              : "That file type is not accepted. Use png, jpg, gif, webp, pdf, txt, csv, md, json, docx or xlsx.",
+        )
+      }
+      onSubmit={handleSubmit}
+    >
+      <PromptInputAttachmentChips />
       <PromptInputTextarea
-        className="pl-[4.5rem]"
+        // Room for Toby's face and the + button at the left of the box.
+        className="pl-[7.75rem]"
         disabled={isResuming}
         onChange={(event) => setHasInputText(event.currentTarget.value.trim().length > 0)}
         placeholder="Fix my repo, or build me something new…"
       />
+      <PromptInputAddButton accept={CHAT_ATTACHMENT_ACCEPT} disabled={isResuming} />
       <ComposerAction
         canCancel={turnOpen}
         isResuming={isResuming}
@@ -515,6 +622,7 @@ export function AgentChat({
                   {savedMessages.map((saved) => (
                     <Message from={saved.role} key={saved.id}>
                       <MessageContent>
+                        <ChatAttachments attachments={saved.attachments ?? []} />
                         <MessageResponse caret="block">{saved.content}</MessageResponse>
                       </MessageContent>
                     </Message>
@@ -526,6 +634,7 @@ export function AgentChat({
                 isPendingAssistantShell &&
                 message.id === lastMessage.id ? null : (
                   <AgentMessage
+                    attachments={attachmentsByMessageId[message.id]}
                     canRespond={canRespond}
                     key={message.id}
                     message={message}
