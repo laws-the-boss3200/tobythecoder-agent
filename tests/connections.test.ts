@@ -248,9 +248,11 @@ test("one repo read for the connecting token reports a missing repo clearly", as
   assert.equal(found.ok, true);
 });
 
-test("a missing table is recognised, and any other database error is not", async () => {
+test("a missing table or column is recognised, and any other database error is not", async () => {
   assert.equal(isMissingTableError({ code: "42P01" }), true);
   assert.equal(isMissingTableError({ message: 'relation "connections" does not exist' }), true);
+  assert.equal(isMissingTableError({ code: "42703" }), true);
+  assert.equal(isMissingTableError({ message: 'column "label" does not exist' }), true);
   assert.equal(isMissingTableError({ code: "23505", message: "duplicate key" }), false);
   assert.equal(isMissingTableError(new Error("socket closed")), false);
   assert.equal(isMissingTableError(null), false);
@@ -274,6 +276,15 @@ test("the migration defines the columns and the index on user_email", async () =
   assert.match(sql, /create table if not exists connections/);
 });
 
+test("migration 007 makes the repo optional and adds the label", async () => {
+  const sql = await readFile(
+    new URL("../db/migrations/007_connections_accounts.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(sql, /alter column repo_full_name drop not null/);
+  assert.match(sql, /add column if not exists label text/);
+});
+
 // The store tests run against a real Postgres. Without a URL they are skipped,
 // so a checkout with no database still has a green suite.
 const DATABASE_URL = process.env.CONNECTIONS_TEST_DATABASE_URL?.trim();
@@ -288,6 +299,11 @@ test(
 
     const sql = await readFile(new URL("../db/migrations/006_connections.sql", import.meta.url), "utf8");
     await pool.query(sql);
+    const accountsSql = await readFile(
+      new URL("../db/migrations/007_connections_accounts.sql", import.meta.url),
+      "utf8",
+    );
+    await pool.query(accountsSql);
 
     const owner = `store-${process.pid}@example.com`;
     const other = `other-${process.pid}@example.com`;
@@ -325,6 +341,34 @@ test(
 
     // Another person sees nothing of this.
     assert.deepEqual(await listConnections(other), []);
+
+    // A Google connection has no repository: the label carries the address.
+    const google = await saveConnection({
+      label: "greg@example.com",
+      provider: "google",
+      providerAccount: "greg@example.com",
+      repoFullName: null,
+      userEmail: owner,
+    });
+    assert.equal(google.provider, "google");
+    assert.equal(google.repoFullName, null);
+    assert.equal(google.label, "greg@example.com");
+
+    const withGoogle = await listConnections(owner);
+    assert.equal(withGoogle.length, 2, "GitHub and Google are separate rows");
+    const googleRow = withGoogle.find((row) => row.provider === "google");
+    assert.equal(googleRow?.label, "greg@example.com");
+    assert.equal(googleRow?.providerAccount, "greg@example.com");
+    const githubRow = withGoogle.find((row) => row.provider === "github");
+    assert.equal(githubRow?.repoFullName, "laws-the-boss3200/other-repo");
+    assert.equal(githubRow?.label, null, "the GitHub row is unchanged");
+
+    // Disconnecting Google leaves the GitHub row alone.
+    assert.equal(await removeConnection(owner, "google"), true);
+    const afterGoogle = await listConnections(owner);
+    assert.equal(afterGoogle.length, 1);
+    assert.equal(afterGoogle[0]?.provider, "github");
+    assert.equal(await removeConnection(owner, "google"), false);
 
     assert.equal(await removeConnection(owner, "github"), true);
     assert.deepEqual(await listConnections(owner), []);
