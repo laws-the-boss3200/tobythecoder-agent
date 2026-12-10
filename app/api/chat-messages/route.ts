@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { isDatabaseEnabled, listChatMessages, saveChatMessage } from "@/lib/db";
+import {
+  isDatabaseEnabled,
+  listChatAttachmentsForMessages,
+  listChatMessages,
+  saveChatMessage,
+} from "@/lib/db";
 import { logger } from "@/lib/logger";
 
 const messageInput = z.object({
@@ -31,7 +36,16 @@ export async function GET(request: Request) {
   const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 200) : 50;
 
   try {
-    return NextResponse.json({ messages: await listChatMessages(email, limit) }, { headers: NO_STORE });
+    const messages = await listChatMessages(email, limit);
+    // Each saved message carries its own files, so a reload still shows them.
+    const files = await listChatAttachmentsForMessages(
+      email,
+      messages.map((message) => message.id),
+    );
+    return NextResponse.json(
+      { messages: messages.map((message) => ({ ...message, attachments: files.get(message.id) ?? [] })) },
+      { headers: NO_STORE },
+    );
   } catch (error) {
     logger.error("Unable to load chat messages", { error: (error as Error | undefined)?.message });
     return NextResponse.json({ error: "Unable to load messages." }, { status: 503 });
