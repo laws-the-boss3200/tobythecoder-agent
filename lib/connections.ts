@@ -13,7 +13,7 @@ import {
 import { logger } from "./logger";
 
 export {
-  ConnectionsTableMissingError,
+  ConnectionsNotSetUpError,
   isConnectionsDatabaseConfigured,
   isMissingTableError,
 } from "./connections-store";

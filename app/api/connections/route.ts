@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveSignedInCaller } from "@/lib/api-auth";
 import {
-  ConnectionsTableMissingError,
+  ConnectionsNotSetUpError,
   isConnectionsDatabaseConfigured,
   listConnections,
   removeConnection,
@@ -26,7 +26,7 @@ export const runtime = "nodejs";
 const NO_STORE = { "cache-control": "no-store" } as const;
 
 const TABLE_MISSING_MESSAGE =
-  "Connections are not set up yet: the connections table is missing. Apply db/migrations/006_connections.sql.";
+  "Connections are not set up yet: the connections table or one of its columns is missing. Apply db/migrations/006_connections.sql and db/migrations/007_connections_accounts.sql.";
 const NO_DATABASE_MESSAGE =
   "Connections are not set up yet: DATABASE_URL is not set on this deployment.";
 const NO_GITHUB_MESSAGE =
@@ -35,6 +35,8 @@ const NO_GITHUB_MESSAGE =
 const connectInput = z
   .object({ provider: z.literal("github"), repoFullName: z.string().trim().min(3).max(300) })
   .strict();
+
+const removableProviders = ["github", "google"] as const;
 
 function notSetUp(message: string, code: string) {
   return NextResponse.json({ code, error: message }, { headers: NO_STORE, status: 503 });
@@ -59,7 +61,7 @@ export async function GET(request: Request) {
       { headers: NO_STORE },
     );
   } catch (error) {
-    if (error instanceof ConnectionsTableMissingError) {
+    if (error instanceof ConnectionsNotSetUpError) {
       return notSetUp(TABLE_MISSING_MESSAGE, "CONNECTIONS_TABLE_MISSING");
     }
     logger.error("Unable to read connections", { error: (error as Error | undefined)?.message });
@@ -71,8 +73,9 @@ export async function GET(request: Request) {
 }
 
 /**
- * Connects one repository. The GitHub token from the OAuth callback proves the
- * pick belongs to the account being connected; nothing is stored on a guess.
+ * Connects one GitHub repository. The GitHub token from the OAuth callback
+ * proves the pick belongs to the account being connected; nothing is stored on a
+ * guess. Google connections are written by their own callback.
  */
 export async function POST(request: Request) {
   const caller = await resolveSignedInCaller(request);
@@ -147,7 +150,7 @@ export async function POST(request: Request) {
     response.cookies.delete(CONNECT_TICKET_COOKIE);
     return response;
   } catch (error) {
-    if (error instanceof ConnectionsTableMissingError) {
+    if (error instanceof ConnectionsNotSetUpError) {
       return notSetUp(TABLE_MISSING_MESSAGE, "CONNECTIONS_TABLE_MISSING");
     }
     logger.error("Unable to save a connection", { error: (error as Error | undefined)?.message });
@@ -158,7 +161,7 @@ export async function POST(request: Request) {
   }
 }
 
-/** Removes this person's connection for one provider. */
+/** Removes this person's connection for one provider: github or google. */
 export async function DELETE(request: Request) {
   const caller = await resolveSignedInCaller(request);
   if (!caller) {
@@ -168,10 +171,11 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const provider = new URL(request.url).searchParams.get("provider");
-  if (provider !== "github") {
+  const requested = new URL(request.url).searchParams.get("provider");
+  const provider = removableProviders.find((name) => name === requested);
+  if (provider === undefined) {
     return NextResponse.json(
-      { error: "Name one provider to remove: provider=github." },
+      { error: "Name one provider to remove: provider=github or provider=google." },
       { headers: NO_STORE, status: 400 },
     );
   }
@@ -183,13 +187,13 @@ export async function DELETE(request: Request) {
     const removed = await removeConnection(caller.email, provider);
     if (!removed) {
       return NextResponse.json(
-        { error: "There is no GitHub connection to remove." },
+        { error: `There is no ${provider} connection to remove.` },
         { headers: NO_STORE, status: 404 },
       );
     }
     return NextResponse.json({ removed: true }, { headers: NO_STORE });
   } catch (error) {
-    if (error instanceof ConnectionsTableMissingError) {
+    if (error instanceof ConnectionsNotSetUpError) {
       return notSetUp(TABLE_MISSING_MESSAGE, "CONNECTIONS_TABLE_MISSING");
     }
     logger.error("Unable to remove a connection", { error: (error as Error | undefined)?.message });
