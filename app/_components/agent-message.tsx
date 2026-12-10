@@ -24,6 +24,8 @@ import {
   XCircleIcon,
 } from "lucide-react";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import type { ChatAttachmentView } from "@/lib/chat-attachment";
+import { ChatAttachments } from "./chat-attachments";
 import { VoicePlayButton } from "./voice-play-button";
 import { BashToolContent, ToolInput, ToolOutput } from "@/components/ai-elements/tool";
 import { Button } from "@/components/ui/button";
@@ -69,11 +71,14 @@ type EveFilePart = Extract<EveMessagePart, { type: "file" }>;
 type Step = Extract<EveMessagePart, { type: "reasoning" | "tool" }>;
 
 export function AgentMessage({
+  attachments,
   message,
   view,
   voiceEnabled,
   ...asks
 }: Asks & {
+  /** The files this person sent with this message, once they are stored. */
+  readonly attachments?: readonly ChatAttachmentView[];
   readonly message: EveMessage;
   readonly view: SessionView;
   readonly voiceEnabled: boolean;
@@ -86,6 +91,9 @@ export function AgentMessage({
       from={message.role}
     >
       <MessageContent>
+        {message.role === "user" && attachments !== undefined ? (
+          <ChatAttachments attachments={attachments} />
+        ) : null}
         {blocksOf(message.parts, asks).map((block, index) =>
           Array.isArray(block) ? (
             <Steps asks={asks} key={partKey(block[0]!, index)} steps={block} view={view} />
