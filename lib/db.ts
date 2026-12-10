@@ -238,7 +238,10 @@ export async function saveChatAttachments(input: {
   try {
     await client.query("begin");
     const saved: ChatAttachmentView[] = [];
-    for (const file of input.files) {
+    // now() is the same for every row in a transaction, so each file gets a
+    // later timestamp than the one before it. The thread then lists the files
+    // in the order they were picked.
+    for (const [index, file] of input.files.entries()) {
       const id = `att_${randomUUID().replaceAll("-", "")}`;
       const { rows } = await client.query<{
         filename: string;
@@ -247,8 +250,8 @@ export async function saveChatAttachments(input: {
         size_bytes: number;
       }>(
         `insert into chat_attachments
-           (id, message_id, user_email, filename, mime, size_bytes, data)
-         values ($1, $2, $3, $4, $5, $6, $7)
+           (id, message_id, user_email, filename, mime, size_bytes, data, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, now() + ($8 * interval '1 microsecond'))
          returning id, filename, mime, size_bytes`,
         [
           id,
@@ -258,6 +261,7 @@ export async function saveChatAttachments(input: {
           file.mime,
           file.data.length,
           Buffer.from(file.data),
+          index,
         ],
       );
       saved.push(toChatAttachmentView(rows[0]!));
