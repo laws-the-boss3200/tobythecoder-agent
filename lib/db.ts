@@ -1,9 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { CHAT_MESSAGES_SQL } from "../db/chat-messages-schema";
-import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema";
-import { SUPABASE_CA_CERTS } from "../db/supabase-ca";
-import * as httpDatabase from "./db-http";
+// Explicit `.ts` extensions keep these modules loadable by `node --test`, which
+// resolves ESM itself; the app builds them the same way.
+import { CHAT_ATTACHMENTS_SQL } from "../db/chat-attachments-schema.ts";
+import { CHAT_MESSAGES_SQL } from "../db/chat-messages-schema.ts";
+import type { ChatAttachmentView } from "./chat-attachment.ts";
+import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema.ts";
+import { SUPABASE_CA_CERTS } from "../db/supabase-ca.ts";
+import * as httpDatabase from "./db-http.ts";
 
 /**
  * Server-only Postgres access for the optional chat session history. Never
@@ -190,6 +194,152 @@ export async function listChatMessages(
     role: row.role,
     sessionId: row.session_id,
   }));
+}
+
+let chatAttachmentsReady: Promise<void> | undefined;
+
+// The same question as the message table: an existing table costs one cheap
+// question, and the statements in CHAT_ATTACHMENTS_SQL need its owner.
+const CHAT_ATTACHMENTS_EXISTS_SQL = `select (to_regclass('chat_attachments') is not null) as ready`;
+
+/** Creates the attachment table once per process, on first use, when it is missing. */
+function ensureChatAttachmentsSchema(): Promise<void> {
+  chatAttachmentsReady ??= (async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ ready: boolean }>(CHAT_ATTACHMENTS_EXISTS_SQL);
+    if (rows[0]?.ready === true) return;
+    await pool.query(CHAT_ATTACHMENTS_SQL);
+  })().catch((cause: unknown) => {
+    // A failed attempt must not poison the process: the next attempt tries again.
+    chatAttachmentsReady = undefined;
+    throw cause;
+  });
+
+  return chatAttachmentsReady;
+}
+
+/**
+ * Saves the files of one message in one transaction: either every file is
+ * stored or none is, and each row carries the message it belongs to.
+ */
+export async function saveChatAttachments(input: {
+  readonly files: readonly {
+    readonly data: Uint8Array;
+    readonly filename: string;
+    readonly mime: string;
+  }[];
+  readonly messageId: string | null;
+  readonly userEmail: string;
+}): Promise<ChatAttachmentView[]> {
+  requireDirectDatabase();
+  await ensureChatAttachmentsSchema();
+
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    const saved: ChatAttachmentView[] = [];
+    for (const file of input.files) {
+      const id = `att_${randomUUID().replaceAll("-", "")}`;
+      const { rows } = await client.query<{
+        filename: string;
+        id: string;
+        mime: string;
+        size_bytes: number;
+      }>(
+        `insert into chat_attachments
+           (id, message_id, user_email, filename, mime, size_bytes, data)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         returning id, filename, mime, size_bytes`,
+        [
+          id,
+          input.messageId,
+          input.userEmail,
+          file.filename,
+          file.mime,
+          file.data.length,
+          Buffer.from(file.data),
+        ],
+      );
+      saved.push(toChatAttachmentView(rows[0]!));
+    }
+    await client.query("commit");
+    return saved;
+  } catch (cause) {
+    await client.query("rollback").catch(() => undefined);
+    throw cause;
+  } finally {
+    client.release();
+  }
+}
+
+/** One file's bytes, but only when this person owns the row. */
+export async function getChatAttachment(input: {
+  readonly id: string;
+  readonly userEmail: string;
+}): Promise<{ readonly data: Buffer; readonly filename: string; readonly mime: string } | null> {
+  requireDirectDatabase();
+  await ensureChatAttachmentsSchema();
+
+  const { rows } = await getPool().query<{
+    data: Buffer;
+    filename: string;
+    mime: string;
+  }>(
+    `select data, filename, mime
+       from chat_attachments
+      where id = $1 and user_email = $2`,
+    [input.id, input.userEmail],
+  );
+
+  return rows[0] ?? null;
+}
+
+/** The files of several saved messages, keyed by message id, oldest first. */
+export async function listChatAttachmentsForMessages(
+  userEmail: string,
+  messageIds: readonly string[],
+): Promise<Map<string, ChatAttachmentView[]>> {
+  const byMessage = new Map<string, ChatAttachmentView[]>();
+  if (messageIds.length === 0) return byMessage;
+
+  requireDirectDatabase();
+  await ensureChatAttachmentsSchema();
+
+  const { rows } = await getPool().query<{
+    filename: string;
+    id: string;
+    message_id: string | null;
+    mime: string;
+    size_bytes: number;
+  }>(
+    `select id, message_id, filename, mime, size_bytes
+       from chat_attachments
+      where user_email = $1 and message_id = any($2::text[])
+      order by created_at asc, id asc`,
+    [userEmail, [...messageIds]],
+  );
+
+  for (const row of rows) {
+    if (row.message_id === null) continue;
+    const list = byMessage.get(row.message_id) ?? [];
+    list.push(toChatAttachmentView(row));
+    byMessage.set(row.message_id, list);
+  }
+  return byMessage;
+}
+
+function toChatAttachmentView(row: {
+  filename: string;
+  id: string;
+  mime: string;
+  size_bytes: number;
+}): ChatAttachmentView {
+  return {
+    filename: row.filename,
+    id: row.id,
+    mime: row.mime,
+    sizeBytes: row.size_bytes,
+  };
 }
 
 /** Records a started chat session. Returns false when the row already exists. */
