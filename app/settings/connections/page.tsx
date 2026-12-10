@@ -7,12 +7,13 @@ import { ElectrifiedBackground } from "@/app/_components/electrified-background"
 import { SiteFooter, SiteHeader } from "@/app/_components/site-chrome";
 import { auth } from "@/lib/auth";
 import {
-  ConnectionsTableMissingError,
+  ConnectionsNotSetUpError,
   isConnectionsDatabaseConfigured,
   listConnections,
   type ConnectionRecord,
 } from "@/lib/connections";
 import { readGitHubAppCredentials } from "@/lib/github-connect";
+import { readGoogleConnectCredentials } from "@/lib/google-connect";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export const runtime = "nodejs";
 
 export const metadata: Metadata = {
   title: "Connections",
-  description: "Connect GitHub and other integrations to your Toby the Coder account.",
+  description: "Connect GitHub, Google, Slack and Notion to your Toby the Coder account.",
 };
 
 export default async function ConnectionsPage({
@@ -34,6 +35,7 @@ export default async function ConnectionsPage({
 
   const params = await searchParams;
   const githubConfigured = readGitHubAppCredentials() !== null;
+  const googleConfigured = readGoogleConnectCredentials() !== null;
   const databaseConfigured = isConnectionsDatabaseConfigured();
 
   let connections: ConnectionRecord[] = [];
@@ -44,7 +46,7 @@ export default async function ConnectionsPage({
     try {
       connections = await listConnections(session.user.email);
     } catch (error) {
-      if (error instanceof ConnectionsTableMissingError) {
+      if (error instanceof ConnectionsNotSetUpError) {
         tableMissing = true;
       } else {
         logger.error("Unable to read connections", { error: (error as Error | undefined)?.message });
@@ -65,7 +67,8 @@ export default async function ConnectionsPage({
           </h1>
           <p className="mt-4 max-w-2xl text-sm leading-7 text-white sm:text-base">
             Connect an integration so Toby works with your own tools. Each connection belongs to
-            your account alone. GitHub gives Toby one repository of yours.
+            your account alone. GitHub gives Toby one repository of yours; Google covers Gmail and
+            Calendar, read only.
           </p>
           <p className="mt-2 text-xs text-white/70">Signed in as {session.user.email}.</p>
 
@@ -78,8 +81,9 @@ export default async function ConnectionsPage({
 
           {tableMissing ? (
             <p className="mt-8 rounded-2xl border border-white/15 bg-white/[0.04] p-4 text-sm text-white">
-              Connections are not set up yet. The connections table is missing; the owner must
-              apply db/migrations/006_connections.sql.
+              Connections are not set up yet. The connections table or one of its columns is
+              missing; the owner must apply db/migrations/006_connections.sql and
+              db/migrations/007_connections_accounts.sql.
             </p>
           ) : null}
 
@@ -91,9 +95,12 @@ export default async function ConnectionsPage({
 
           <ConnectionsManager
             githubConfigured={githubConfigured}
+            googleConfigured={googleConfigured}
+            googleJustConnected={params.google === "connected"}
             initialConnections={connections.map((connection) => ({
               createdAt: connection.createdAt,
               id: connection.id,
+              label: connection.label,
               provider: connection.provider,
               providerAccount: connection.providerAccount,
               repoFullName: connection.repoFullName,
