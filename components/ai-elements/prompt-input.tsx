@@ -3,7 +3,7 @@
 import { InputGroup, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { cn } from "@/lib/utils";
 import type { FileUIPart } from "ai";
-import { ArrowUpIcon } from "lucide-react";
+import { ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 import { nanoid } from "nanoid";
 import type {
   ChangeEventHandler,
@@ -328,6 +328,81 @@ export const PromptInputTextarea = ({
       {...props}
       onChange={onChange}
     />
+  );
+};
+
+/**
+ * The + button at the left of the message box. It opens the file picker, and
+ * the chosen files land in the composer's attachment list as chips.
+ */
+export const PromptInputAddButton = ({
+  accept,
+  className,
+  disabled,
+}: {
+  accept?: string;
+  className?: string;
+  disabled?: boolean;
+}) => {
+  const attachments = usePromptInputAttachments();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <>
+      <input
+        accept={accept}
+        aria-label="Choose files to add"
+        className="hidden"
+        multiple
+        onChange={(event) => {
+          if (event.currentTarget.files) attachments.add(event.currentTarget.files);
+          // Reset so the same file can be picked again after a removal.
+          event.currentTarget.value = "";
+        }}
+        ref={inputRef}
+        tabIndex={-1}
+        type="file"
+      />
+      <PromptInputButton
+        aria-label="Add a picture or file"
+        className={cn("absolute bottom-2.5 left-[4.75rem]", className)}
+        disabled={disabled}
+        onClick={() => inputRef.current?.click()}
+        title="Add a picture or file"
+      >
+        <PlusIcon className="size-4" />
+      </PromptInputButton>
+    </>
+  );
+};
+
+/** The chosen files, shown above the text box, each with a button that removes it. */
+export const PromptInputAttachmentChips = ({ className }: { className?: string }) => {
+  const { files, remove } = usePromptInputAttachments();
+  if (files.length === 0) return null;
+
+  return (
+    <div className={cn("w-full px-3 pt-3", className)} data-align="block-start">
+      <ul className="flex flex-wrap gap-2">
+        {files.map((file) => (
+          <li
+            className="flex max-w-64 items-center gap-2 rounded-full border border-[color:var(--brand-gold)]/40 bg-[color:var(--brand-gold)]/10 px-3 py-1 text-xs text-white"
+            key={file.id}
+          >
+            <span className="truncate">{file.filename ?? "File"}</span>
+            <button
+              aria-label={`Remove ${file.filename ?? "file"}`}
+              className="shrink-0 rounded-full p-0.5 text-white/70 transition hover:text-white"
+              onClick={() => remove(file.id)}
+              title="Remove"
+              type="button"
+            >
+              <XIcon className="size-3" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 };
 
