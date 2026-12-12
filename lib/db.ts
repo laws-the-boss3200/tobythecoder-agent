@@ -3,6 +3,7 @@ import { Pool } from "pg";
 // Explicit `.ts` extensions keep these modules loadable by `node --test`, which
 // resolves ESM itself; the app builds them the same way.
 import { CHAT_ATTACHMENTS_SQL } from "../db/chat-attachments-schema.ts";
+import { CHAT_DAILY_USAGE_SQL } from "../db/chat-daily-schema.ts";
 import { CHAT_MESSAGES_SQL } from "../db/chat-messages-schema.ts";
 import type { ChatAttachmentView } from "./chat-attachment.ts";
 import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema.ts";
@@ -196,8 +197,85 @@ export async function listChatMessages(
   }));
 }
 
-let chatAttachmentsReady: Promise<void> | undefined;
+let chatDailyUsageReady: Promise<void> | undefined;
 
+// One cheap question first: an existing table needs no statements, and the
+// statements in CHAT_DAILY_USAGE_SQL need the table owner.
+const CHAT_DAILY_USAGE_EXISTS_SQL = `select (to_regclass('chat_daily_usage') is not null) as ready`;
+
+/** Creates the daily usage table once per process, on first use, when it is missing. */
+function ensureChatDailyUsageSchema(): Promise<void> {
+  chatDailyUsageReady ??= (async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ ready: boolean }>(CHAT_DAILY_USAGE_EXISTS_SQL);
+    if (rows[0]?.ready === true) return;
+    await pool.query(CHAT_DAILY_USAGE_SQL);
+  })().catch((cause: unknown) => {
+    // A failed attempt must not poison the process: the next attempt tries again.
+    chatDailyUsageReady = undefined;
+    throw cause;
+  });
+
+  return chatDailyUsageReady;
+}
+
+export type DailyMessageQuota = {
+  /** True when this message was counted and may run. */
+  readonly allowed: boolean;
+  /** The account's limit for one UTC day. */
+  readonly limit: number;
+  /** Messages counted for this account today, after this attempt. */
+  readonly used: number;
+};
+
+/**
+ * Counts one real user message against today's quota in Postgres.
+ *
+ * The row key is (account, UTC day), so the count resets at UTC midnight with no
+ * job to run. The upsert only increments while the count is under the limit, so
+ * two sends at the same moment cannot both pass a nearly full day. A refused
+ * message counts nothing.
+ */
+export async function takeDailyChatMessage(input: {
+  readonly userEmail: string;
+  readonly limit: number;
+}): Promise<DailyMessageQuota> {
+  requireDirectDatabase();
+  await ensureChatDailyUsageSchema();
+
+  const limit = Math.max(1, Math.trunc(input.limit));
+  const { rows } = await getPool().query<{ counted: boolean; message_count: number }>(
+    `with today as (select (now() at time zone 'utc')::date as d),
+     bumped as (
+       insert into chat_daily_usage (user_email, usage_day, message_count)
+       select $1, d, 1 from today
+       on conflict (user_email, usage_day) do update
+          set message_count = chat_daily_usage.message_count + 1,
+              updated_at = now()
+          where chat_daily_usage.message_count < $2
+       returning message_count
+     )
+     select message_count, true as counted from bumped
+     union all
+     select used.message_count, false as counted
+       from chat_daily_usage used, today
+      where used.user_email = $1
+        and used.usage_day = today.d
+        and not exists (select 1 from bumped)
+     limit 1`,
+    [input.userEmail, limit],
+  );
+
+  const row = rows[0];
+  if (row === undefined) {
+    // The day has no row and the insert returned nothing: treat it as used up.
+    return { allowed: false, limit, used: limit };
+  }
+
+  return { allowed: row.counted, limit, used: row.message_count };
+}
+
+let chatAttachmentsReady: Promise<void> | undefined;
 // The same question as the message table: an existing table costs one cheap
 // question, and the statements in CHAT_ATTACHMENTS_SQL need its owner.
 const CHAT_ATTACHMENTS_EXISTS_SQL = `select (to_regclass('chat_attachments') is not null) as ready`;

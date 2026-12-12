@@ -90,6 +90,30 @@ function restoreComposerText(text: string) {
   });
 }
 
+/**
+ * Counts one real send against the account's daily limit before anything is
+ * sent. A refusal carries the line the chat shows; a check that cannot run is
+ * also a refusal, so an unreachable limit can never let a send through.
+ */
+async function reserveChatMessage(): Promise<{ readonly allowed: boolean; readonly message?: string }> {
+  try {
+    const response = await fetch("/api/chat-quota", { method: "POST" });
+    const body = (await response.json().catch(() => null)) as
+      | { allowed?: unknown; error?: unknown }
+      | null;
+    if (response.ok && body?.allowed === true) return { allowed: true };
+    return {
+      allowed: false,
+      message:
+        typeof body?.error === "string"
+          ? body.error
+          : "Your message limit could not be checked. Try again.",
+    };
+  } catch {
+    return { allowed: false, message: "Your message limit could not be checked. Try again." };
+  }
+}
+
 /** Writes one message to the signed-in user's saved conversation. */
 async function postChatMessage(input: {
   readonly content: string;
@@ -499,6 +523,15 @@ export function AgentChat({
         restoreComposerText(text);
         return;
       }
+    }
+
+    // Count the send before it happens: over the daily cap the chat shows a
+    // clear line and nothing is sent, so no model call can run.
+    const admission = await reserveChatMessage();
+    if (!admission.allowed) {
+      setMessageError(admission.message);
+      restoreComposerText(text);
+      return;
     }
 
     setMessageError(undefined);

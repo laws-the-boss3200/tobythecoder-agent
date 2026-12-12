@@ -4,6 +4,8 @@ export type PricingPlan = {
   yearlyPrice: number;
   yearlyNote: string;
   detail: string;
+  /** Chat messages this plan may send per day. A number on the tier, not a table. */
+  dailyMessages: number;
   ctaLabel: string;
   ctaHref: string;
   featured?: boolean;
@@ -21,6 +23,7 @@ export const PRICING_PLANS: readonly PricingPlan[] = [
     yearlyPrice: 190,
     yearlyNote: "2 months free",
     detail: "For one project at a time.",
+    dailyMessages: 50,
     ctaLabel: "Start a task",
     ctaHref: "/chat",
   },
@@ -30,6 +33,7 @@ export const PRICING_PLANS: readonly PricingPlan[] = [
     yearlyPrice: 490,
     yearlyNote: "2 months free",
     detail: "For a few projects side by side.",
+    dailyMessages: 150,
     ctaLabel: "Start a task",
     ctaHref: "/chat",
     featured: true,
@@ -40,10 +44,23 @@ export const PRICING_PLANS: readonly PricingPlan[] = [
     yearlyPrice: 1490,
     yearlyNote: "2 months free",
     detail: "For client work at volume.",
+    dailyMessages: 500,
     ctaLabel: "Start a task",
     ctaHref: "/chat",
   },
 ];
+
+/**
+ * The daily message limit a plan name buys, or undefined for a free account or
+ * a name no tier carries. A free account uses the free limit in
+ * agent/lib/spend-limits.ts.
+ */
+export function dailyMessageLimitForPlan(planName: string | null | undefined): number | undefined {
+  if (planName === null || planName === undefined) return undefined;
+
+  const wanted = planName.trim().toLowerCase();
+  return PRICING_PLANS.find((plan) => plan.name.toLowerCase() === wanted)?.dailyMessages;
+}
 
 /** "$19" — the big monthly price. */
 export function formatMonthlyPrice(plan: PricingPlan): string {

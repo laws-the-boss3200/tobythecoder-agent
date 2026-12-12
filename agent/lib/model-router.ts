@@ -1,6 +1,7 @@
 import type { LanguageModel } from "ai";
 
 import routesFile from "./model-routes.json" with { type: "json" };
+import { PROBE_MAX_OUTPUT_TOKENS, applyCallLimits } from "./spend-limits.ts";
 
 /**
  * The model router for the loop in `agent/instructions.md`. Each step runs on
@@ -350,10 +351,18 @@ async function gatewayGenerate({ model, prompt, signal }: GenerateCall): Promise
   const { generateText } = await import("ai");
   // Ids live in model-routes.json, so the gateway accepts or rejects them at call
   // time; the SDK's model types only know the ids its own version shipped with.
+  // A probe is a chat-shaped call: the output cap and the single-message history
+  // cap come from the one spend-limit module, never from a number written here.
+  const prepared = applyCallLimits(
+    { model: model as LanguageModel, prompt, abortSignal: signal },
+    null,
+    PROBE_MAX_OUTPUT_TOKENS,
+  );
   const result = await generateText({
-    model: model as LanguageModel,
-    prompt,
-    abortSignal: signal,
+    model: prepared.model as LanguageModel,
+    prompt: prepared.prompt as string,
+    abortSignal: prepared.abortSignal as AbortSignal | undefined,
+    maxOutputTokens: prepared.maxOutputTokens,
   });
 
   return { text: result.text };
