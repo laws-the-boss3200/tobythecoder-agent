@@ -1,6 +1,7 @@
 import { createGateway, wrapLanguageModel } from "ai";
 
-import { applyCallLimits, maxOutputTokensForModel, type ModelCallOptions } from "./spend-limits.ts";
+import { CHEAP_MODEL, applyCallLimits, maxOutputTokensForModel, type ModelCallOptions } from "./spend-limits.ts";
+import { GROQ_CHAT_MODEL_ID, groqChatModel } from "./groq-chat.ts";
 
 /**
  * The one model call path for eve's own turns.
@@ -12,8 +13,13 @@ import { applyCallLimits, maxOutputTokensForModel, type ModelCallOptions } from 
  * the wrapper below before it reaches the gateway. eve still sees a plain model
  * id, which keeps its tools, hooks and durable turn state unchanged.
  *
- * The wrapper is `applyCallLimits()`: one call never leaves without a
- * maxOutputTokens value, and its prompt is trimmed to the history budget.
+ * Two ids are special:
+ *  - `GROQ_CHAT_MODEL_ID` is the chat answer, which Groq serves so a plain reply
+ *    costs no gateway credits. If Groq cannot answer, that call runs on the
+ *    gateway chat model instead (agent/lib/groq-chat.ts logs why).
+ *  - every other id is a gateway model, wrapped in `applyCallLimits()`: one call
+ *    never leaves without a maxOutputTokens value, and its prompt is trimmed to
+ *    the history budget.
  */
 
 /** The part of an AI SDK provider this module needs. */
@@ -35,20 +41,31 @@ function capMiddleware(modelId: string) {
   };
 }
 
+/** One gateway model with the spend limits applied to every call. */
+function gatewayModel(base: ProviderLike, id: string) {
+  return wrapLanguageModel({
+    model: base.languageModel(id) as never,
+    middleware: capMiddleware(id) as never,
+  });
+}
+
 /**
  * A gateway provider whose every model applies the output cap and the history
- * cap. `base` is the real gateway in production; tests pass a fake one so the
- * gateway they see is the options this module produced.
+ * cap, and whose chat id is served by Groq. `base` is the real gateway in
+ * production; tests pass a fake one so the gateway they see is the options this
+ * module produced.
  */
 export function guardedProvider<T extends ProviderLike>(base: T) {
   return {
     specificationVersion: "v4",
     languageModel(id: string) {
-      const model = base.languageModel(id);
-      return wrapLanguageModel({
-        model: model as never,
-        middleware: capMiddleware(id) as never,
-      });
+      if (id === GROQ_CHAT_MODEL_ID) {
+        // The chat answer runs on Groq. If Groq cannot answer this turn, the
+        // same call is retried on the gateway chat model, with the same limits.
+        return groqChatModel({ fallback: () => gatewayModel(base, CHEAP_MODEL) as never }) as never;
+      }
+
+      return gatewayModel(base, id);
     },
   };
 }

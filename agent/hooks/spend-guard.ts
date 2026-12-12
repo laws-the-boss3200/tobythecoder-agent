@@ -2,6 +2,7 @@ import { calls } from "eve/events";
 import { defineHook } from "eve/hooks";
 
 import { LOOP_STEP_TOOL } from "../lib/loop-step.ts";
+import { beginGroqTurn } from "../lib/groq-chat.ts";
 import {
   TURN_MAX_MODEL_CALLS,
   TURN_MAX_LOOP_STEPS,
@@ -20,6 +21,9 @@ export default defineHook({
     "model.requested"(_event, ctx) {
       const turnId = ctx.turn?.id;
       if (turnId === undefined) return;
+
+      // The chat answer's model call logs a Groq fallback once for its turn.
+      beginGroqTurn(turnId);
 
       if (noteTurnModelRequest(turnId) > TURN_MAX_MODEL_CALLS) {
         ctx.cancel(turnLimitMessage("calls"));
