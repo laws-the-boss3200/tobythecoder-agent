@@ -1,5 +1,11 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import {
+  PRICING_NOTE,
+  PRICING_PLANS,
+  formatMonthlyPrice,
+  formatYearlyPrice,
+} from "@/lib/pricing";
 
 const LOOP = [
   {
@@ -222,23 +228,42 @@ export default function LandingPage() {
         className="mx-auto w-full max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28"
         id="pricing"
       >
-        <div className="flex flex-col items-start gap-5 rounded-3xl border border-[color:var(--brand-purple)]/50 bg-[color:var(--brand-purple)]/[0.14] p-6 shadow-[0_0_70px_-30px_rgba(106,63,160,0.9)] sm:flex-row sm:items-center sm:justify-between sm:p-10">
-          <div className="min-w-0">
-            <h2
-              className="text-xl font-semibold tracking-tight text-white sm:text-2xl"
-              id="pricing-title"
+        <h2
+          className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+          id="pricing-title"
+        >
+          Pricing
+        </h2>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
+          {PRICING_NOTE}
+        </p>
+        <ul className="mt-8 grid gap-4 sm:grid-cols-3">
+          {PRICING_PLANS.map((plan) => (
+            <li
+              className={`flex flex-col rounded-2xl border p-6 backdrop-blur-sm ${
+                plan.featured
+                  ? "ring-1 ring-[color:var(--brand-purple)]/60 bg-[color:var(--brand-purple)]/[0.14] shadow-[0_0_70px_-30px_rgba(106,63,160,0.9)]"
+                  : "border-white/10 bg-white/[0.04]"
+              }`}
+              key={plan.name}
             >
-              Pricing
-            </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-white">
-              Free while Toby is in beta. Metered plans land later — no card, no per-task invoice,
-              nothing to pay to start.
-            </p>
-          </div>
-          <Button asChild className="w-full shrink-0 sm:w-auto" size="lg">
-            <Link href="/chat">Start a task</Link>
-          </Button>
-        </div>
+              <h3 className="text-lg font-medium text-white">{plan.name}</h3>
+              <p className="mt-4 flex items-baseline gap-1 text-white">
+                <span className="text-4xl font-semibold tracking-tight sm:text-5xl">
+                  {formatMonthlyPrice(plan)}
+                </span>
+                <span className="text-sm">/mo</span>
+              </p>
+              <p className="mt-1 text-sm leading-6 text-white">
+                or {formatYearlyPrice(plan)} a year — {plan.yearlyNote}
+              </p>
+              <p className="mt-4 text-sm leading-6 text-white">{plan.detail}</p>
+              <Button asChild className="mt-6 w-full" size="lg">
+                <Link href={plan.ctaHref}>{plan.ctaLabel}</Link>
+              </Button>
+            </li>
+          ))}
+        </ul>
       </section>
     </main>
   );
