@@ -20,6 +20,11 @@ export async function register(): Promise<void> {
     return;
   }
 
+  // Every gateway model call this server makes goes through the output and
+  // history caps. eve's own turn calls install it too, from agent/agent.ts.
+  const { installGuardedGateway } = await import("@/agent/lib/guarded-gateway");
+  installGuardedGateway();
+
   const { registerTelemetry } = await import("@/lib/telemetry");
   await registerTelemetry();
 }

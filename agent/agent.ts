@@ -2,6 +2,7 @@ import { defineAgent } from "eve";
 import { calls } from "eve/events";
 import { defineDynamic } from "eve/models";
 
+import { installGuardedGateway } from "./lib/guarded-gateway.ts";
 import { LOOP_STEP_TOOL, stepFromCall } from "./lib/loop-step.ts";
 import { gatewayUsableModels, safeModelForStep } from "./lib/model-router.ts";
 import { cheapModelFor, cheapModelIsVerified } from "./lib/spend-limits.ts";
@@ -19,7 +20,13 @@ export default defineAgent({
   // Only ids proven on the live gateway are selectable, and a proven id the
   // catalog has since dropped falls back to the default for the turn instead of
   // failing it. If the catalog cannot be read at all, only the default is safe.
+  //
+  // That same step is where the model call is guarded: `installGuardedGateway()`
+  // makes the AI SDK's default provider the guarded one, so the call this step
+  // selects goes out with maxOutputTokens and a trimmed prompt.
   "model": defineDynamic(async (ctx) => {
+    installGuardedGateway();
+
     const declared = calls(ctx.view, { name: LOOP_STEP_TOOL, turnId: ctx.turn?.id })
       .filter((call) => call.state === "completed")
       .at(-1);

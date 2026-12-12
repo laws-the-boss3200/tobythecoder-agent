@@ -19,6 +19,7 @@ import {
   cheapModelIsVerified,
   estimateTokens,
   loopStepsTaken,
+  maxOutputTokensForModel,
   maxOutputTokensForStep,
   resetTurnBudget,
   takeLoopStep,
@@ -26,6 +27,7 @@ import {
   turnLimitMessage,
   type ModelMessageLike,
 } from "../agent/lib/spend-limits.ts";
+import { guardedProvider, installGuardedGateway } from "../agent/lib/guarded-gateway.ts";
 import { dailyMessageLimitForPlan, PRICING_PLANS } from "../lib/pricing.ts";
 
 /** A fake gateway call: it records exactly what a real gateway would receive. */
@@ -178,6 +180,112 @@ test("chat, understand and run choose the cheap model; the work steps keep their
     routesFile.verifiedModels.includes(CHEAP_MODEL),
     "only a verified id may run a turn",
   );
+});
+
+/** A fake AI Gateway: it records the call options the guarded provider produced. */
+function fakeGatewayProvider() {
+  const calls: { modelId: string; maxOutputTokens?: number; prompt: ModelMessageLike[] }[] = [];
+
+  const base = {
+    languageModel(id: string) {
+      return {
+        modelId: id,
+        provider: "gateway",
+        specificationVersion: "v4",
+        supportedUrls: {},
+        async doGenerate(options: {
+          prompt: ModelMessageLike[];
+          maxOutputTokens?: number;
+        }) {
+          calls.push({ maxOutputTokens: options.maxOutputTokens, modelId: id, prompt: options.prompt });
+          return {
+            content: [{ text: "ready", type: "text" }],
+            finishReason: "stop",
+            usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            warnings: [],
+          };
+        },
+        async doStream(options: {
+          prompt: ModelMessageLike[];
+          maxOutputTokens?: number;
+        }) {
+          calls.push({ maxOutputTokens: options.maxOutputTokens, modelId: id, prompt: options.prompt });
+          return {
+            stream: new ReadableStream({
+              start(controller) {
+                controller.close();
+              },
+            }),
+          };
+        },
+      };
+    },
+  };
+
+  return { calls, provider: guardedProvider(base) };
+}
+
+/** A model object as the AI SDK hands it to a provider call. */
+type ModelForStream = {
+  doStream(options: { prompt: ModelMessageLike[]; maxOutputTokens?: number }): Promise<unknown>;
+  doGenerate(options: { prompt: ModelMessageLike[]; maxOutputTokens?: number }): Promise<unknown>;
+};
+
+test("the chat turn call reaches the gateway with maxOutputTokens, not just the probe", async () => {
+  const gateway = fakeGatewayProvider();
+
+  // The chat answer: the dynamic model returns CHEAP_MODEL, eve resolves it
+  // through the guarded provider, and no caller sets a cap.
+  const chat = gateway.provider.languageModel(CHEAP_MODEL) as unknown as ModelForStream;
+  await chat.doStream({ prompt: history(30, 4000) });
+
+  const seen = gateway.calls[0];
+  assert.ok(seen !== undefined, "the gateway must see the chat call");
+  assert.equal(seen.modelId, CHEAP_MODEL);
+  assert.equal(seen.maxOutputTokens, CHAT_MAX_OUTPUT_TOKENS, "the chat answer goes out capped");
+  assert.equal(seen.prompt[0]?.role, "system", "the system prompt is never dropped");
+  assert.equal(
+    seen.prompt.filter((message) => message.role !== "system").length,
+    HISTORY_MAX_MESSAGES,
+    "the prompt the gateway sees is the trimmed history",
+  );
+  assert.ok(
+    estimateTokens(JSON.stringify(seen.prompt)) <= HISTORY_MAX_INPUT_TOKENS,
+    "the trimmed prompt fits the input budget",
+  );
+
+  // A work step on the pattern id keeps the larger cap.
+  const work = gateway.provider.languageModel("openai/gpt-5.1-codex") as unknown as ModelForStream;
+  await work.doGenerate({ prompt: [{ role: "user", content: "fix it" }] });
+  assert.equal(gateway.calls[1]?.maxOutputTokens, WORK_MAX_OUTPUT_TOKENS);
+});
+
+test("the cap follows the model a step routes to", () => {
+  assert.equal(maxOutputTokensForModel(CHEAP_MODEL), CHAT_MAX_OUTPUT_TOKENS);
+  assert.equal(maxOutputTokensForModel("openai/gpt-5.1-thinking"), CHAT_MAX_OUTPUT_TOKENS);
+  assert.equal(maxOutputTokensForModel("openai/gpt-5.1-codex"), WORK_MAX_OUTPUT_TOKENS);
+  assert.equal(maxOutputTokensForModel("someone/unknown-model"), CHAT_MAX_OUTPUT_TOKENS);
+});
+
+test("installing the guarded gateway takes over the AI SDK default once", () => {
+  const globals = globalThis as { AI_SDK_DEFAULT_PROVIDER?: unknown };
+  const previous = globals.AI_SDK_DEFAULT_PROVIDER;
+  const previousKey = process.env.AI_GATEWAY_API_KEY;
+
+  try {
+    globals.AI_SDK_DEFAULT_PROVIDER = undefined;
+    delete process.env.AI_GATEWAY_API_KEY;
+    assert.equal(installGuardedGateway(), false, "no key, no guard: eve dev keeps its own broker");
+
+    process.env.AI_GATEWAY_API_KEY = "test-key";
+    assert.equal(installGuardedGateway(), true);
+    assert.equal(typeof (globals.AI_SDK_DEFAULT_PROVIDER as { languageModel?: unknown }).languageModel, "function");
+    assert.equal(installGuardedGateway(), false, "a second call leaves the installed provider alone");
+  } finally {
+    globals.AI_SDK_DEFAULT_PROVIDER = previous;
+    if (previousKey === undefined) delete process.env.AI_GATEWAY_API_KEY;
+    else process.env.AI_GATEWAY_API_KEY = previousKey;
+  }
 });
 
 test("the daily cap is 10 for free and a number on every paid tier", () => {

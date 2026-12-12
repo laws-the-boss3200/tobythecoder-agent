@@ -69,6 +69,27 @@ export function maxOutputTokensForStep(step: string | null | undefined): number 
     : CHAT_MAX_OUTPUT_TOKENS;
 }
 
+/**
+ * The output cap for a call that names only its model id.
+ *
+ * The guarded AI Gateway provider (agent/lib/guarded-gateway.ts) wraps every
+ * turn call eve makes and gets the model id, not the step. So the cap is the
+ * largest cap of the steps that may run on that model: a model used by build,
+ * test or fix keeps the work cap, and a model that only chat, understand or run
+ * use gets the chat cap. An unknown id gets the chat cap.
+ */
+export function maxOutputTokensForModel(modelId: string): number {
+  const steps = Object.keys(routesFile.steps ?? {}) as string[];
+  const caps = steps
+    .filter((step) => {
+      const route = (routesFile.steps as Record<string, { models?: readonly string[] }>)[step];
+      return Array.isArray(route?.models) && route.models.includes(modelId);
+    })
+    .map((step) => maxOutputTokensForStep(step));
+
+  return caps.length === 0 ? CHAT_MAX_OUTPUT_TOKENS : Math.max(...caps);
+}
+
 /** Four characters per token, rounded up. */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / CHARS_PER_TOKEN);
