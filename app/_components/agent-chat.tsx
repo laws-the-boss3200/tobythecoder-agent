@@ -56,10 +56,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
+import type { LoopStep } from "@/agent/lib/model-router";
+import { LOOP_STEP_TOOL, stepFromCall } from "@/agent/lib/loop-step";
+import { appendTranscript } from "@/lib/dictation";
+import { captionFor, modelLabel } from "@/lib/loop-rail";
 import { AgentMessage } from "./agent-message";
 import { BuildTimer, type BuildTimerState } from "./build-timer";
 import { ChatAttachments } from "./chat-attachments";
+import { DictationButton, useDictation } from "./dictation";
 import { ElectrifiedBackground } from "./electrified-background";
+import { LoopRail } from "./loop-rail";
 import { RecentSessions } from "./recent-sessions";
 import { TobyFace } from "./toby-face";
 import { WEB_CHAT_AGENT } from "@/app/eve-agent";
@@ -464,6 +470,29 @@ export function AgentChat({
   // A turn waiting on a person is open while the store is idle; it still takes steering and Stop.
   const turnOpen = activeTurn(agent.view) !== undefined;
   const isResuming = agent.status === "resuming";
+
+  // The step the running turn declared, read the way agent/agent.ts reads it: the
+  // latest completed `loop_step` call in that turn. No open turn means no step.
+  const runningTurn = activeTurn(agent.view);
+  const declaredStep =
+    runningTurn === undefined
+      ? undefined
+      : calls(agent.view, { name: LOOP_STEP_TOOL, turnId: runningTurn.turnId })
+          .filter((call) => call.state === "completed")
+          .at(-1);
+  // `understand` lights no rail step, so the rail stays dark until plan is declared.
+  const loopStep: LoopStep | null =
+    declaredStep === undefined ? null : stepFromCall(declaredStep);
+
+  // Dictation writes into the uncontrolled text box the way the form reads it.
+  const dictation = useDictation((spoken) => {
+    const box = document.querySelector<HTMLTextAreaElement>('textarea[name="message"]');
+    if (box === null) return;
+    const next = appendTranscript(box.value, spoken);
+    box.value = next;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    setHasInputText(next.trim().length > 0);
+  });
   const isEmpty = agent.messages.length === 0;
   const lastMessage = agent.messages.at(-1);
   const isPendingAssistantShell =
@@ -512,6 +541,8 @@ export function AgentChat({
     const text = message.text.trim();
     const files = message.files;
     if (isResuming || isBusy) return;
+    // A send ends the dictation, so words said afterwards do not land in the next box.
+    if (dictation.listening) dictation.stop();
     if (text.length === 0 && files.length === 0) {
       setMessageError(chatMessageError(text));
       return;
@@ -611,18 +642,32 @@ export function AgentChat({
     >
       <PromptInputAttachmentChips />
       <PromptInputTextarea
-        // Room for Toby's face and the + button at the left of the box.
-        className="pl-[7.75rem]"
         disabled={isResuming}
         onChange={(event) => setHasInputText(event.currentTarget.value.trim().length > 0)}
         placeholder="Fix my repo, or build me something new…"
       />
-      <PromptInputAddButton accept={CHAT_ATTACHMENT_ACCEPT} disabled={isResuming} />
-      <ComposerAction
-        canCancel={turnOpen}
-        isResuming={isResuming}
-        onCancel={requestCancellation}
-      />
+      {/* Attach, dictate and send sit in one row under the text, so the message
+          box needs no room reserved for a button. */}
+      <div
+        className="flex w-full items-center justify-between gap-2 px-2 pb-1.5"
+        data-align="block-end"
+        data-testid="composer-actions"
+      >
+        <div className="flex items-center gap-1">
+          <PromptInputAddButton
+            accept={CHAT_ATTACHMENT_ACCEPT}
+            className="static"
+            disabled={isResuming}
+          />
+          <DictationButton dictation={dictation} disabled={isResuming} />
+        </div>
+        <ComposerAction
+          canCancel={turnOpen}
+          className="static"
+          isResuming={isResuming}
+          onCancel={requestCancellation}
+        />
+      </div>
     </PromptInput>
   );
 
@@ -698,7 +743,7 @@ export function AgentChat({
             "mx-auto w-full px-4 sm:px-6",
             showConversationLayout
               ? "fixed bottom-0 left-1/2 z-20 max-w-3xl -translate-x-1/2 pb-6"
-              : "flex max-w-4xl flex-1 flex-col items-center justify-center gap-10 pb-[12vh] pt-24",
+              : "flex max-w-4xl flex-1 flex-col items-center justify-center gap-3 pb-4 pt-8 sm:gap-10 sm:pb-[12vh] sm:pt-24",
           )}
         >
           {showConversationLayout ? null : <WorkspaceHero />}
@@ -721,8 +766,36 @@ export function AgentChat({
             <div className="px-2 pt-2">
               <BuildTimer state={buildTimer} />
             </div>
+            <LoopRail active={loopStep} />
             {composer}
-            <TobyFace coding={isBusy} />
+            <div className="flex items-center justify-between gap-3 px-3 pt-0.5 pb-1">
+              <p
+                className="truncate font-mono text-[10px] text-white/55"
+                data-testid="model-label"
+                title="Model for the current loop step"
+              >
+                {modelLabel(loopStep)}
+              </p>
+              {dictation.listening ? (
+                <p
+                  className="flex shrink-0 items-center gap-1.5 text-[10px] text-[color:var(--brand-gold)]"
+                  data-testid="dictation-listening"
+                >
+                  <span className="size-1.5 animate-pulse rounded-full bg-[color:var(--brand-gold)] motion-reduce:animate-none" />
+                  Listening…
+                </p>
+              ) : null}
+            </div>
+            {dictation.error === undefined ? null : (
+              <p
+                className="px-3 pb-1 text-[11px] text-destructive"
+                data-testid="dictation-error"
+                role="alert"
+              >
+                {dictation.error}
+              </p>
+            )}
+            <TobyFace caption={captionFor(loopStep)} coding={isBusy} />
           </div>
         </div>
       </div>
@@ -732,7 +805,7 @@ export function AgentChat({
 
 function WorkspaceHero() {
   return (
-    <div className="flex flex-col items-center gap-6 text-center text-white">
+    <div className="flex flex-col items-center gap-3 text-center text-white sm:gap-6">
       <span className="section-label text-[11px] tracking-[0.5em] uppercase">
         AI coding agent
       </span>
@@ -766,7 +839,7 @@ function HeroStat({
   readonly detail: string;
 }) {
   return (
-    <div className="flex flex-col items-center gap-1 rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-center shadow-[0_0_35px_rgba(106,63,160,0.4)]">
+    <div className="flex flex-col items-center gap-1 rounded-2xl border border-white/15 bg-white/5 px-4 py-2 text-center shadow-[0_0_35px_rgba(106,63,160,0.4)] sm:py-3">
       <span className="rounded-full bg-[color:var(--brand-gold)]/20 p-2 text-[color:var(--brand-gold)]">
         <Icon className="size-4" />
       </span>
@@ -779,10 +852,12 @@ function HeroStat({
 
 function ComposerAction({
   canCancel,
+  className,
   isResuming,
   onCancel,
 }: {
   readonly canCancel: boolean;
+  readonly className?: string;
   readonly isResuming: boolean;
   readonly onCancel: () => void;
 }) {
@@ -791,7 +866,7 @@ function ComposerAction({
     return (
       <PromptInputButton
         aria-label="Stop"
-        className="absolute right-2.5 bottom-2.5"
+        className={className}
         onClick={onCancel}
         variant="outline"
       >
@@ -800,7 +875,7 @@ function ComposerAction({
     );
   }
 
-  return <PromptInputSubmit disabled={isResuming} />;
+  return <PromptInputSubmit className={className} disabled={isResuming} />;
 }
 
 function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly token: string } }) {
