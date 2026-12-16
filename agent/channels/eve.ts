@@ -16,7 +16,7 @@ const betterAuthSession: AuthFn<Request> = async (request) => {
 
   return {
     attributes,
-    authenticator: "better-auth:vercel",
+    authenticator: "better-auth",
     principalId: session.user.id,
     principalType: "user",
   };

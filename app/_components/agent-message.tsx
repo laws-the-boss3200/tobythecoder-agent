@@ -24,6 +24,9 @@ import {
   XCircleIcon,
 } from "lucide-react";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
+import type { ChatAttachmentView } from "@/lib/chat-attachment";
+import { ChatAttachments } from "./chat-attachments";
+import { VoicePlayButton } from "./voice-play-button";
 import { BashToolContent, ToolInput, ToolOutput } from "@/components/ai-elements/tool";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,16 +71,29 @@ type EveFilePart = Extract<EveMessagePart, { type: "file" }>;
 type Step = Extract<EveMessagePart, { type: "reasoning" | "tool" }>;
 
 export function AgentMessage({
+  attachments,
   message,
   view,
+  voiceEnabled,
   ...asks
-}: Asks & { readonly message: EveMessage; readonly view: SessionView }) {
+}: Asks & {
+  /** The files this person sent with this message, once they are stored. */
+  readonly attachments?: readonly ChatAttachmentView[];
+  readonly message: EveMessage;
+  readonly view: SessionView;
+  readonly voiceEnabled: boolean;
+}) {
+  const reply = message.role === "assistant" ? settledText(message.parts) : "";
+
   return (
     <Message
       data-optimistic={message.metadata?.optimistic ? "true" : undefined}
       from={message.role}
     >
       <MessageContent>
+        {message.role === "user" && attachments !== undefined ? (
+          <ChatAttachments attachments={attachments} />
+        ) : null}
         {blocksOf(message.parts, asks).map((block, index) =>
           Array.isArray(block) ? (
             <Steps asks={asks} key={partKey(block[0]!, index)} steps={block} view={view} />
@@ -85,9 +101,22 @@ export function AgentMessage({
             <AgentMessagePart asks={asks} key={partKey(block, index)} part={block} />
           ),
         )}
+        {reply.length > 0 ? (
+          <div className="mt-1">
+            <VoicePlayButton enabled={voiceEnabled} text={reply} />
+          </div>
+        ) : null}
       </MessageContent>
     </Message>
   );
+}
+
+/** The reply text once it has stopped streaming, so the button reads a whole answer. */
+function settledText(parts: readonly EveMessagePart[]): string {
+  return parts
+    .flatMap((part) => (part.type === "text" && part.state !== "streaming" ? [part.text] : []))
+    .join("\n")
+    .trim();
 }
 
 /**
@@ -307,6 +336,8 @@ function ToolLine({
 function ReasoningLine({ part }: { readonly part: Extract<Step, { type: "reasoning" }> }) {
   const [open, setOpen] = useState<boolean>();
   const running = part.state === "streaming";
+  // The model's planning stays folded: the chat shows the finished reply, and the
+  // "Thinking" line is the only sign of work in progress. A click opens the text.
   const line = (
     <TraceLine status={running ? "running" : undefined}>
       <TraceIcon>
@@ -318,7 +349,7 @@ function ReasoningLine({ part }: { readonly part: Extract<Step, { type: "reasoni
   if (part.text.length === 0) return line;
 
   return (
-    <TraceCollapsible onOpenChange={setOpen} open={open ?? running}>
+    <TraceCollapsible onOpenChange={setOpen} open={open ?? false}>
       <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="whitespace-pre-wrap">{part.text}</TraceCollapsibleContent>
     </TraceCollapsible>
@@ -483,7 +514,7 @@ function SignInPrompt({ part }: { readonly part: EveInteractionPart }) {
           ? "border-emerald-500/30 bg-emerald-500/5"
           : isCompleted
             ? "border-destructive/30 bg-destructive/5"
-            : "border-blue-500/30 bg-blue-500/5",
+            : "border-[color:var(--brand-purple)]/50 bg-[color:var(--brand-purple)]/10",
       )}
     >
       <div className="flex items-start gap-3">
@@ -494,7 +525,7 @@ function SignInPrompt({ part }: { readonly part: EveInteractionPart }) {
               ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
               : isCompleted
                 ? "bg-destructive/10 text-destructive"
-                : "bg-blue-500/10 text-blue-700 dark:text-blue-300",
+                : "bg-[color:var(--brand-purple)]/20 text-white",
           )}
         >
           <Icon className="size-4" />

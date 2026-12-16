@@ -32,17 +32,17 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
   if (!isDatabaseEnabled()) {
     return (
       <main className="mx-auto w-full max-w-3xl px-5 py-16 sm:px-8">
-        <p className="text-[11px] font-medium tracking-[0.4em] text-cyan-300/90 uppercase">
+        <p className="section-label text-[11px] font-medium tracking-[0.4em] uppercase">
           Proof receipt
         </p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
           Receipts aren&apos;t switched on yet
         </h1>
-        <p className="mt-4 text-sm leading-7 text-slate-300">
+        <p className="mt-4 text-sm leading-7 text-white">
           This deployment has no database attached, so there is nothing to show and nothing was
           saved. The work itself is unaffected.
         </p>
-        <Link className="mt-8 inline-block text-sm text-cyan-300 underline underline-offset-4" href="/">
+        <Link className="mt-8 inline-block text-sm text-white underline decoration-[color:var(--brand-gold)] underline-offset-4" href="/">
           Back to Toby
         </Link>
       </main>
@@ -55,17 +55,17 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
   } catch {
     return (
       <main className="mx-auto w-full max-w-3xl px-5 py-16 sm:px-8">
-        <p className="text-[11px] font-medium tracking-[0.4em] text-cyan-300/90 uppercase">
+        <p className="section-label text-[11px] font-medium tracking-[0.4em] uppercase">
           Proof receipt
         </p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
           The receipt store is unreachable
         </h1>
-        <p className="mt-4 text-sm leading-7 text-slate-300">
+        <p className="mt-4 text-sm leading-7 text-white">
           This receipt exists in Toby&apos;s records, but the database did not answer just now. Nothing
           was changed. Try again in a minute.
         </p>
-        <Link className="mt-8 inline-block text-sm text-cyan-300 underline underline-offset-4" href="/">
+        <Link className="mt-8 inline-block text-sm text-white underline decoration-[color:var(--brand-gold)] underline-offset-4" href="/">
           Back to Toby
         </Link>
       </main>
@@ -75,7 +75,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
 
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-14 sm:px-8 sm:py-20">
-      <p className="text-[11px] font-medium tracking-[0.4em] text-cyan-300/90 uppercase">
+      <p className="section-label text-[11px] font-medium tracking-[0.4em] uppercase">
         Proof receipt
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -92,12 +92,12 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
           {receipt.verified ? "Verified" : "Needs Attention"}
         </span>
       </div>
-      <p className="mt-3 text-sm text-slate-400">
+      <p className="mt-3 text-sm text-white">
         {receipt.mode === "build" ? "Built from scratch" : "Worked in a repo"} · finished{" "}
         {formatDate(receipt.finishedAt)} UTC
       </p>
 
-      <p className="mt-6 text-base leading-7 text-slate-200">{receipt.summary}</p>
+      <p className="mt-6 text-base leading-7 text-white">{receipt.summary}</p>
 
       <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
@@ -110,7 +110,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
             className="flex flex-col gap-1 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
             key={stat.label}
           >
-            <dt className="text-[10px] tracking-[0.25em] text-slate-400 uppercase">{stat.label}</dt>
+            <dt className="text-[10px] tracking-[0.25em] text-white uppercase">{stat.label}</dt>
             <dd className="text-2xl font-semibold text-white">{stat.value}</dd>
           </div>
         ))}
@@ -118,7 +118,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
 
       <section className="mt-10 flex flex-col gap-2">
         <h2 className="text-lg font-medium text-white">The ask</h2>
-        <blockquote className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-sm leading-6 break-words text-slate-300">
+        <blockquote className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-sm leading-6 break-words text-white">
           {receipt.prompt}
         </blockquote>
       </section>
@@ -126,15 +126,15 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
       <section className="mt-10 flex flex-col gap-3">
         <h2 className="text-lg font-medium text-white">What ran</h2>
         {receipt.events.length === 0 ? (
-          <p className="text-sm text-slate-400">No steps were recorded for this task.</p>
+          <p className="text-sm text-white">No steps were recorded for this task.</p>
         ) : (
           <ol className="flex flex-col gap-2">
             {receipt.events.map((event) => (
               <li
-                className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-slate-300"
+                className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white"
                 key={event.sequence}
               >
-                <span className="mt-0.5 font-mono text-[10px] tracking-[0.2em] text-cyan-300/80 uppercase">
+                <span className="mt-0.5 font-mono section-label text-[10px] tracking-[0.2em] uppercase">
                   {event.type}
                 </span>
                 <span className="min-w-0 flex-1 break-words">{event.message}</span>
@@ -148,7 +148,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
         <section className="mt-10 flex flex-wrap gap-3">
           {receipt.previewUrl ? (
             <a
-              className="rounded-full border border-white/20 px-4 py-2 text-sm text-slate-100 transition hover:border-cyan-300/60"
+              className="rounded-full border border-white/20 px-4 py-2 text-sm text-white transition hover:border-[color:var(--brand-gold)]"
               href={receipt.previewUrl}
               rel="noreferrer"
               target="_blank"
@@ -158,7 +158,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
           ) : null}
           {receipt.prUrl ? (
             <a
-              className="rounded-full border border-white/20 px-4 py-2 text-sm text-slate-100 transition hover:border-cyan-300/60"
+              className="rounded-full border border-white/20 px-4 py-2 text-sm text-white transition hover:border-[color:var(--brand-gold)]"
               href={receipt.prUrl}
               rel="noreferrer"
               target="_blank"
@@ -169,7 +169,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ token:
         </section>
       ) : null}
 
-      <p className="mt-12 border-t border-white/10 pt-6 text-xs leading-5 text-slate-500">
+      <p className="mt-12 border-t border-white/10 pt-6 text-xs leading-5 text-white">
         Shared by link. Anyone holding this link can read this receipt. Counts come from the test run
         recorded when the task finished, not from the model&apos;s own description of it.
       </p>

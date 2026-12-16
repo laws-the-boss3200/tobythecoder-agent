@@ -76,11 +76,55 @@ create table if not exists receipts (
   created_at timestamptz not null default now()
 );
 
+-- One row per finished build: what was estimated, what actually ran, and the
+-- measured cause of the gap. The next estimate is the median of these rows.
+create table if not exists build_timings (
+  id text primary key,
+  task_type text not null check (task_type in ('build', 'repo')),
+  prompt text not null,
+  estimate_seconds integer check (estimate_seconds >= 0),
+  actual_seconds integer not null check (actual_seconds >= 0),
+  difference_seconds integer,
+  cause text not null,
+  steps jsonb not null default '[]'::jsonb,
+  step_count integer not null default 0 check (step_count >= 0),
+  failed_steps integer not null default 0 check (failed_steps >= 0),
+  user_email text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists build_timings_type_created_idx
+  on build_timings (task_type, created_at desc);
+
+-- Repositories connected from GitHub into the storage centre. repo_id is
+-- GitHub's numeric id, so the same repo cannot be stored twice.
+create table if not exists connected_repos (
+  id text primary key,
+  repo_id bigint not null unique,
+  owner text not null,
+  name text not null,
+  full_name text not null,
+  default_branch text,
+  description text,
+  language text,
+  html_url text not null,
+  private boolean not null default false,
+  pushed_at timestamptz,
+  connected_by text,
+  connected_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists connected_repos_connected_idx
+  on connected_repos (connected_at desc);
+
 alter table chat_sessions enable row level security;
 alter table tasks enable row level security;
 alter table task_events enable row level security;
 alter table test_runs enable row level security;
 alter table receipts enable row level security;
+alter table build_timings enable row level security;
+alter table connected_repos enable row level security;
 
 comment on table receipts is 'Share token is random and unguessable; revoking a receipt link deletes the share token.';`;
 
@@ -95,4 +139,6 @@ export const SCHEMA_TABLES = [
   "task_events",
   "test_runs",
   "receipts",
+  "build_timings",
+  "connected_repos",
 ] as const;

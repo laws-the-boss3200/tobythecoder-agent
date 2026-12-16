@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
     <html className={cn(sans.variable, mono.variable)} lang="en">
       <head>
         <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#0B0D17" />
+        <meta name="theme-color" content="#07040C" />
       </head>
       <body>
         <TooltipProvider>{children}</TooltipProvider>

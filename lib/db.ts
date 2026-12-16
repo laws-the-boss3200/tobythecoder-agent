@@ -1,8 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema";
-import { SUPABASE_CA_CERTS } from "../db/supabase-ca";
-import * as httpDatabase from "./db-http";
+// Explicit `.ts` extensions keep these modules loadable by `node --test`, which
+// resolves ESM itself; the app builds them the same way.
+import { CHAT_ATTACHMENTS_SQL } from "../db/chat-attachments-schema.ts";
+import { CHAT_DAILY_USAGE_SQL } from "../db/chat-daily-schema.ts";
+import { CHAT_MESSAGES_SQL } from "../db/chat-messages-schema.ts";
+import type { ChatAttachmentView } from "./chat-attachment.ts";
+import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema.ts";
+import { SUPABASE_CA_CERTS } from "../db/supabase-ca.ts";
+import * as httpDatabase from "./db-http.ts";
 
 /**
  * Server-only Postgres access for the optional chat session history. Never
@@ -87,6 +93,335 @@ function getPool(): Pool {
     max: 5,
   });
   return globalForDb.knowledgeForgePool;
+}
+
+/**
+ * The shared Postgres pool, for better-auth. Throws when DATABASE_URL is unset,
+ * so each caller decides what a missing database means for it.
+ */
+export function getDatabasePool(): Pool {
+  return getPool();
+}
+
+export type ChatMessageRecord = {
+  readonly content: string;
+  readonly createdAt: string;
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly sessionId: string | null;
+};
+
+let chatMessagesReady: Promise<void> | undefined;
+
+// Asked first so an existing table costs one cheap question. Every statement in
+// CHAT_MESSAGES_SQL needs the table owner, and a deploy may have made the table
+// as a different role, so the app must not run them when there is nothing to make.
+const CHAT_MESSAGES_EXISTS_SQL = `select (to_regclass('chat_messages') is not null) as ready`;
+
+/** Creates the message table once per process, on first use, when it is missing. */
+function ensureChatMessagesSchema(): Promise<void> {
+  chatMessagesReady ??= (async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ ready: boolean }>(CHAT_MESSAGES_EXISTS_SQL);
+    if (rows[0]?.ready === true) return;
+    await pool.query(CHAT_MESSAGES_SQL);
+  })().catch((cause: unknown) => {
+    // A failed attempt must not poison the process: the next attempt tries again.
+    chatMessagesReady = undefined;
+    throw cause;
+  });
+
+  return chatMessagesReady;
+}
+
+/** Saves one message for one user. Returns the row id. */
+export async function saveChatMessage(input: {
+  readonly content: string;
+  readonly role: "user" | "assistant";
+  readonly sessionId: string | null;
+  readonly userEmail: string;
+}): Promise<string> {
+  requireDirectDatabase();
+  await ensureChatMessagesSchema();
+
+  // Reopening a saved conversation delivers its replies again. The same reply in
+  // the same session is one row, however many times the page reads it.
+  if (input.role === "assistant" && input.sessionId !== null) {
+    const existing = await getPool().query<{ id: string }>(
+      `select id from chat_messages
+        where session_id = $1 and role = 'assistant' and content = $2
+        limit 1`,
+      [input.sessionId, input.content],
+    );
+    if (existing.rows[0] !== undefined) return existing.rows[0].id;
+  }
+
+  const id = `msg_${randomUUID().replaceAll("-", "")}`;
+  await getPool().query(
+    `insert into chat_messages (id, user_email, session_id, role, content)
+     values ($1, $2, $3, $4, $5)`,
+    [id, input.userEmail, input.sessionId, input.role, input.content],
+  );
+  return id;
+}
+
+/** The newest messages for one user, oldest first so they read in order. */
+export async function listChatMessages(
+  userEmail: string,
+  limit = 50,
+): Promise<ChatMessageRecord[]> {
+  requireDirectDatabase();
+  await ensureChatMessagesSchema();
+
+  const { rows } = await getPool().query<{
+    content: string;
+    created_at: Date;
+    id: string;
+    role: "user" | "assistant";
+    session_id: string | null;
+  }>(
+    `select id, session_id, role, content, created_at
+       from chat_messages
+      where user_email = $1
+      order by created_at desc, id desc
+      limit $2`,
+    [userEmail, Math.min(Math.max(limit, 1), 200)],
+  );
+
+  return rows.reverse().map((row) => ({
+    content: row.content,
+    createdAt: row.created_at.toISOString(),
+    id: row.id,
+    role: row.role,
+    sessionId: row.session_id,
+  }));
+}
+
+let chatDailyUsageReady: Promise<void> | undefined;
+
+// One cheap question first: an existing table needs no statements, and the
+// statements in CHAT_DAILY_USAGE_SQL need the table owner.
+const CHAT_DAILY_USAGE_EXISTS_SQL = `select (to_regclass('chat_daily_usage') is not null) as ready`;
+
+/** Creates the daily usage table once per process, on first use, when it is missing. */
+function ensureChatDailyUsageSchema(): Promise<void> {
+  chatDailyUsageReady ??= (async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ ready: boolean }>(CHAT_DAILY_USAGE_EXISTS_SQL);
+    if (rows[0]?.ready === true) return;
+    await pool.query(CHAT_DAILY_USAGE_SQL);
+  })().catch((cause: unknown) => {
+    // A failed attempt must not poison the process: the next attempt tries again.
+    chatDailyUsageReady = undefined;
+    throw cause;
+  });
+
+  return chatDailyUsageReady;
+}
+
+export type DailyMessageQuota = {
+  /** True when this message was counted and may run. */
+  readonly allowed: boolean;
+  /** The account's limit for one UTC day. */
+  readonly limit: number;
+  /** Messages counted for this account today, after this attempt. */
+  readonly used: number;
+};
+
+/**
+ * Counts one real user message against today's quota in Postgres.
+ *
+ * The row key is (account, UTC day), so the count resets at UTC midnight with no
+ * job to run. The upsert only increments while the count is under the limit, so
+ * two sends at the same moment cannot both pass a nearly full day. A refused
+ * message counts nothing.
+ */
+export async function takeDailyChatMessage(input: {
+  readonly userEmail: string;
+  readonly limit: number;
+}): Promise<DailyMessageQuota> {
+  requireDirectDatabase();
+  await ensureChatDailyUsageSchema();
+
+  const limit = Math.max(1, Math.trunc(input.limit));
+  const { rows } = await getPool().query<{ counted: boolean; message_count: number }>(
+    `with today as (select (now() at time zone 'utc')::date as d),
+     bumped as (
+       insert into chat_daily_usage (user_email, usage_day, message_count)
+       select $1, d, 1 from today
+       on conflict (user_email, usage_day) do update
+          set message_count = chat_daily_usage.message_count + 1,
+              updated_at = now()
+          where chat_daily_usage.message_count < $2
+       returning message_count
+     )
+     select message_count, true as counted from bumped
+     union all
+     select used.message_count, false as counted
+       from chat_daily_usage used, today
+      where used.user_email = $1
+        and used.usage_day = today.d
+        and not exists (select 1 from bumped)
+     limit 1`,
+    [input.userEmail, limit],
+  );
+
+  const row = rows[0];
+  if (row === undefined) {
+    // The day has no row and the insert returned nothing: treat it as used up.
+    return { allowed: false, limit, used: limit };
+  }
+
+  return { allowed: row.counted, limit, used: row.message_count };
+}
+
+let chatAttachmentsReady: Promise<void> | undefined;
+// The same question as the message table: an existing table costs one cheap
+// question, and the statements in CHAT_ATTACHMENTS_SQL need its owner.
+const CHAT_ATTACHMENTS_EXISTS_SQL = `select (to_regclass('chat_attachments') is not null) as ready`;
+
+/** Creates the attachment table once per process, on first use, when it is missing. */
+function ensureChatAttachmentsSchema(): Promise<void> {
+  chatAttachmentsReady ??= (async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ ready: boolean }>(CHAT_ATTACHMENTS_EXISTS_SQL);
+    if (rows[0]?.ready === true) return;
+    await pool.query(CHAT_ATTACHMENTS_SQL);
+  })().catch((cause: unknown) => {
+    // A failed attempt must not poison the process: the next attempt tries again.
+    chatAttachmentsReady = undefined;
+    throw cause;
+  });
+
+  return chatAttachmentsReady;
+}
+
+/**
+ * Saves the files of one message in one transaction: either every file is
+ * stored or none is, and each row carries the message it belongs to.
+ */
+export async function saveChatAttachments(input: {
+  readonly files: readonly {
+    readonly data: Uint8Array;
+    readonly filename: string;
+    readonly mime: string;
+  }[];
+  readonly messageId: string | null;
+  readonly userEmail: string;
+}): Promise<ChatAttachmentView[]> {
+  requireDirectDatabase();
+  await ensureChatAttachmentsSchema();
+
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    const saved: ChatAttachmentView[] = [];
+    // now() is the same for every row in a transaction, so each file gets a
+    // later timestamp than the one before it. The thread then lists the files
+    // in the order they were picked.
+    for (const [index, file] of input.files.entries()) {
+      const id = `att_${randomUUID().replaceAll("-", "")}`;
+      const { rows } = await client.query<{
+        filename: string;
+        id: string;
+        mime: string;
+        size_bytes: number;
+      }>(
+        `insert into chat_attachments
+           (id, message_id, user_email, filename, mime, size_bytes, data, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, now() + ($8 * interval '1 microsecond'))
+         returning id, filename, mime, size_bytes`,
+        [
+          id,
+          input.messageId,
+          input.userEmail,
+          file.filename,
+          file.mime,
+          file.data.length,
+          Buffer.from(file.data),
+          index,
+        ],
+      );
+      saved.push(toChatAttachmentView(rows[0]!));
+    }
+    await client.query("commit");
+    return saved;
+  } catch (cause) {
+    await client.query("rollback").catch(() => undefined);
+    throw cause;
+  } finally {
+    client.release();
+  }
+}
+
+/** One file's bytes, but only when this person owns the row. */
+export async function getChatAttachment(input: {
+  readonly id: string;
+  readonly userEmail: string;
+}): Promise<{ readonly data: Buffer; readonly filename: string; readonly mime: string } | null> {
+  requireDirectDatabase();
+  await ensureChatAttachmentsSchema();
+
+  const { rows } = await getPool().query<{
+    data: Buffer;
+    filename: string;
+    mime: string;
+  }>(
+    `select data, filename, mime
+       from chat_attachments
+      where id = $1 and user_email = $2`,
+    [input.id, input.userEmail],
+  );
+
+  return rows[0] ?? null;
+}
+
+/** The files of several saved messages, keyed by message id, oldest first. */
+export async function listChatAttachmentsForMessages(
+  userEmail: string,
+  messageIds: readonly string[],
+): Promise<Map<string, ChatAttachmentView[]>> {
+  const byMessage = new Map<string, ChatAttachmentView[]>();
+  if (messageIds.length === 0) return byMessage;
+
+  requireDirectDatabase();
+  await ensureChatAttachmentsSchema();
+
+  const { rows } = await getPool().query<{
+    filename: string;
+    id: string;
+    message_id: string | null;
+    mime: string;
+    size_bytes: number;
+  }>(
+    `select id, message_id, filename, mime, size_bytes
+       from chat_attachments
+      where user_email = $1 and message_id = any($2::text[])
+      order by created_at asc, id asc`,
+    [userEmail, [...messageIds]],
+  );
+
+  for (const row of rows) {
+    if (row.message_id === null) continue;
+    const list = byMessage.get(row.message_id) ?? [];
+    list.push(toChatAttachmentView(row));
+    byMessage.set(row.message_id, list);
+  }
+  return byMessage;
+}
+
+function toChatAttachmentView(row: {
+  filename: string;
+  id: string;
+  mime: string;
+  size_bytes: number;
+}): ChatAttachmentView {
+  return {
+    filename: row.filename,
+    id: row.id,
+    mime: row.mime,
+    sizeBytes: row.size_bytes,
+  };
 }
 
 /** Records a started chat session. Returns false when the row already exists. */
@@ -289,6 +624,268 @@ export async function getReceiptByToken(token: string): Promise<Receipt | null> 
     summary: row.summary,
     taskId: row.task_id,
     verified: row.verified,
+  };
+}
+
+export type BuildTimingRecord = {
+  readonly actualSeconds: number;
+  readonly cause: string;
+  readonly createdAt: string;
+  readonly differenceSeconds: number | null;
+  readonly estimateSeconds: number | null;
+  readonly failedSteps: number;
+  readonly id: string;
+  readonly prompt: string;
+  readonly stepCount: number;
+  readonly taskType: "build" | "repo";
+  readonly userEmail: string | null;
+};
+
+export type NewBuildTiming = {
+  readonly actualSeconds: number;
+  readonly cause: string;
+  readonly differenceSeconds?: number;
+  readonly estimateSeconds?: number;
+  readonly failedSteps: number;
+  readonly prompt: string;
+  readonly stepCount: number;
+  readonly steps: readonly { readonly label: string; readonly seconds: number | null; readonly state: string }[];
+  readonly taskType: "build" | "repo";
+  readonly userEmail: string | null;
+};
+
+export type ConnectedRepo = {
+  readonly connectedAt: string;
+  readonly connectedBy: string | null;
+  readonly defaultBranch: string | null;
+  readonly description: string | null;
+  readonly fullName: string;
+  readonly htmlUrl: string;
+  readonly id: string;
+  readonly language: string | null;
+  readonly name: string;
+  readonly owner: string;
+  readonly private: boolean;
+  readonly pushedAt: string | null;
+  readonly repoId: string;
+};
+
+/**
+ * The timer's memory and the repo store use the direct Postgres transport. The
+ * Data API path only exposes the SQL functions in db/migrations/003_http_rpc.sql,
+ * and inventing more on the way past would hide a real gap: say so instead.
+ */
+function requireDirectDatabase(): void {
+  if (httpDatabase.prefersHttpDatabase()) {
+    throw Object.assign(
+      new Error("This store needs the direct database transport (DB_TRANSPORT=pg)."),
+      { code: "HTTP_TRANSPORT_UNSUPPORTED" },
+    );
+  }
+}
+
+/** Saves one finished build so later estimates can use it. */
+export async function saveBuildTiming(input: NewBuildTiming): Promise<string> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const id = `timing_${randomUUID().replaceAll("-", "")}`;
+  await getPool().query(
+    `insert into build_timings (id, task_type, prompt, estimate_seconds, actual_seconds,
+                                difference_seconds, cause, steps, step_count, failed_steps, user_email)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)`,
+    [
+      id,
+      input.taskType,
+      input.prompt,
+      input.estimateSeconds ?? null,
+      input.actualSeconds,
+      input.differenceSeconds ?? null,
+      input.cause,
+      JSON.stringify(input.steps),
+      input.stepCount,
+      input.failedSteps,
+      input.userEmail,
+    ],
+  );
+  return id;
+}
+
+/** The newest finished builds, newest first. */
+export async function listBuildTimings(
+  options: { readonly limit?: number; readonly taskType?: "build" | "repo" } = {},
+): Promise<BuildTimingRecord[]> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const { rows } = await getPool().query<{
+    actual_seconds: number;
+    cause: string;
+    created_at: Date;
+    difference_seconds: number | null;
+    estimate_seconds: number | null;
+    failed_steps: number;
+    id: string;
+    prompt: string;
+    step_count: number;
+    task_type: "build" | "repo";
+    user_email: string | null;
+  }>(
+    `select id, task_type, prompt, estimate_seconds, actual_seconds, difference_seconds, cause,
+            step_count, failed_steps, user_email, created_at
+       from build_timings
+      where ($1::text is null or task_type = $1)
+      order by created_at desc
+      limit $2`,
+    [options.taskType ?? null, Math.min(Math.max(options.limit ?? 50, 1), 200)],
+  );
+
+  return rows.map((row) => ({
+    actualSeconds: row.actual_seconds,
+    cause: row.cause,
+    createdAt: row.created_at.toISOString(),
+    differenceSeconds: row.difference_seconds,
+    estimateSeconds: row.estimate_seconds,
+    failedSteps: row.failed_steps,
+    id: row.id,
+    prompt: row.prompt,
+    stepCount: row.step_count,
+    taskType: row.task_type,
+    userEmail: row.user_email,
+  }));
+}
+
+export type NewConnectedRepo = {
+  readonly connectedBy: string | null;
+  readonly defaultBranch: string | null;
+  readonly description: string | null;
+  readonly fullName: string;
+  readonly htmlUrl: string;
+  readonly language: string | null;
+  readonly name: string;
+  readonly owner: string;
+  readonly private: boolean;
+  readonly pushedAt: string | null;
+  readonly repoId: string;
+};
+
+/** Stores one verified GitHub repo. Reconnecting the same repo refreshes its metadata. */
+export async function saveConnectedRepo(input: NewConnectedRepo): Promise<ConnectedRepo> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const id = `repo_${randomUUID().replaceAll("-", "")}`;
+  const { rows } = await getPool().query<{
+    connected_at: Date;
+    connected_by: string | null;
+    default_branch: string | null;
+    description: string | null;
+    full_name: string;
+    html_url: string;
+    id: string;
+    language: string | null;
+    name: string;
+    owner: string;
+    private: boolean;
+    pushed_at: Date | null;
+    repo_id: string;
+  }>(
+    `insert into connected_repos (id, repo_id, owner, name, full_name, default_branch, description,
+                                  language, html_url, private, pushed_at, connected_by)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     on conflict (repo_id) do update
+        set owner = excluded.owner,
+            name = excluded.name,
+            full_name = excluded.full_name,
+            default_branch = excluded.default_branch,
+            description = excluded.description,
+            language = excluded.language,
+            html_url = excluded.html_url,
+            private = excluded.private,
+            pushed_at = excluded.pushed_at,
+            connected_by = excluded.connected_by,
+            updated_at = now()
+     returning id, repo_id, owner, name, full_name, default_branch, description, language,
+               html_url, private, pushed_at, connected_by, connected_at`,
+    [
+      id,
+      input.repoId,
+      input.owner,
+      input.name,
+      input.fullName,
+      input.defaultBranch,
+      input.description,
+      input.language,
+      input.htmlUrl,
+      input.private,
+      input.pushedAt,
+      input.connectedBy,
+    ],
+  );
+
+  return toConnectedRepo(rows[0]!);
+}
+
+/** Every stored repo, newest connection first. */
+export async function listConnectedRepos(limit = 100): Promise<ConnectedRepo[]> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const { rows } = await getPool().query<{
+    connected_at: Date;
+    connected_by: string | null;
+    default_branch: string | null;
+    description: string | null;
+    full_name: string;
+    html_url: string;
+    id: string;
+    language: string | null;
+    name: string;
+    owner: string;
+    private: boolean;
+    pushed_at: Date | null;
+    repo_id: string;
+  }>(
+    `select id, repo_id, owner, name, full_name, default_branch, description, language, html_url,
+            private, pushed_at, connected_by, connected_at
+       from connected_repos
+      order by connected_at desc
+      limit $1`,
+    [Math.min(Math.max(limit, 1), 200)],
+  );
+
+  return rows.map(toConnectedRepo);
+}
+
+function toConnectedRepo(row: {
+  connected_at: Date;
+  connected_by: string | null;
+  default_branch: string | null;
+  description: string | null;
+  full_name: string;
+  html_url: string;
+  id: string;
+  language: string | null;
+  name: string;
+  owner: string;
+  private: boolean;
+  pushed_at: Date | null;
+  repo_id: string;
+}): ConnectedRepo {
+  return {
+    connectedAt: row.connected_at.toISOString(),
+    connectedBy: row.connected_by,
+    defaultBranch: row.default_branch,
+    description: row.description,
+    fullName: row.full_name,
+    htmlUrl: row.html_url,
+    id: row.id,
+    language: row.language,
+    name: row.name,
+    owner: row.owner,
+    private: row.private,
+    pushedAt: row.pushed_at?.toISOString() ?? null,
+    repoId: row.repo_id,
   };
 }
 

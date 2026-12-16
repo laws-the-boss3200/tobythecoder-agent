@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ClientError, type MessagePart } from "eve/client";
+import { ClientError } from "eve/client";
 import {
   activeTurn,
   activity,
@@ -27,47 +27,173 @@ import {
   ZapIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  CHAT_ATTACHMENT_ACCEPT,
+  MAX_CHAT_ATTACHMENTS,
+  MAX_CHAT_ATTACHMENT_BYTES,
+  type ChatAttachmentView,
+} from "@/lib/chat-attachment";
+import { chatMessageError } from "@/lib/chat-message";
 import { draftReceipt, humanDuration, type ReceiptDraft } from "@/lib/turn-receipt";
+import { classifyTask, explainTiming, measureSteps } from "@/lib/build-timing";
 import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
   ConversationTopFade,
 } from "@/components/ai-elements/conversation";
-import { Message, MessageContent } from "@/components/ai-elements/message";
+import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
 import {
   PromptInput,
+  PromptInputAddButton,
+  PromptInputAttachmentChips,
   PromptInputButton,
   type PromptInputMessage,
   PromptInputSubmit,
   PromptInputTextarea,
-  usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 import { Button } from "@/components/ui/button";
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
+import type { LoopStep } from "@/agent/lib/model-router";
+import { LOOP_STEP_TOOL, stepFromCall } from "@/agent/lib/loop-step";
+import { appendTranscript } from "@/lib/dictation";
+import { captionFor, modelLabel } from "@/lib/loop-rail";
 import { AgentMessage } from "./agent-message";
+import { BuildTimer, type BuildTimerState } from "./build-timer";
+import { ChatAttachments } from "./chat-attachments";
+import { DictationButton, useDictation } from "./dictation";
 import { ElectrifiedBackground } from "./electrified-background";
+import { LoopRail } from "./loop-rail";
 import { RecentSessions } from "./recent-sessions";
+import { TobyFace } from "./toby-face";
 import { WEB_CHAT_AGENT } from "@/app/eve-agent";
 
 const DEFAULT_AGENT_NAME = "tobythecoder";
 const DEFAULT_CHAT_TITLE = "New chat";
 const AGENT_NAME = WEB_CHAT_AGENT ?? DEFAULT_AGENT_NAME;
 
+/** One saved message from the user's conversation in Postgres. */
+type SavedChatMessage = {
+  readonly attachments?: readonly ChatAttachmentView[];
+  readonly content: string;
+  readonly createdAt: string;
+  readonly id: string;
+  readonly role: "user" | "assistant";
+};
+
+/**
+ * The prompt form clears itself on submit. A blocked message is put back so it
+ * can be shortened instead of typed again.
+ */
+function restoreComposerText(text: string) {
+  requestAnimationFrame(() => {
+    const box = document.querySelector<HTMLTextAreaElement>('textarea[name="message"]');
+    if (!box) return;
+    box.value = text;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+/**
+ * Counts one real send against the account's daily limit before anything is
+ * sent. A refusal carries the line the chat shows; a check that cannot run is
+ * also a refusal, so an unreachable limit can never let a send through.
+ */
+async function reserveChatMessage(): Promise<{ readonly allowed: boolean; readonly message?: string }> {
+  try {
+    const response = await fetch("/api/chat-quota", { method: "POST" });
+    const body = (await response.json().catch(() => null)) as
+      | { allowed?: unknown; error?: unknown }
+      | null;
+    if (response.ok && body?.allowed === true) return { allowed: true };
+    return {
+      allowed: false,
+      message:
+        typeof body?.error === "string"
+          ? body.error
+          : "Your message limit could not be checked. Try again.",
+    };
+  } catch {
+    return { allowed: false, message: "Your message limit could not be checked. Try again." };
+  }
+}
+
+/** Writes one message to the signed-in user's saved conversation. */
+async function postChatMessage(input: {
+  readonly content: string;
+  readonly role: "user" | "assistant";
+  readonly sessionId: string | null;
+}): Promise<string | undefined> {
+  try {
+    const response = await fetch("/api/chat-messages", {
+      body: JSON.stringify(input),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    if (!response.ok) return undefined;
+    const body = (await response.json().catch(() => null)) as { id?: unknown } | null;
+    return typeof body?.id === "string" ? body.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Stores the chosen files against the message that was just saved. The composer
+ * holds each choice as a data: URL, so the bytes travel back out from there.
+ */
+async function uploadChatAttachments(
+  files: PromptInputMessage["files"],
+  messageId: string,
+): Promise<ChatAttachmentView[]> {
+  const form = new FormData();
+  form.append("messageId", messageId);
+  for (const file of files) {
+    const blob = await (await fetch(file.url)).blob();
+    form.append("files", blob, file.filename ?? "attachment");
+  }
+
+  const response = await fetch("/api/chat-attachments", { body: form, method: "POST" });
+  const body = (await response.json().catch(() => null)) as {
+    attachments?: ChatAttachmentView[];
+    error?: string;
+  } | null;
+  if (!response.ok) throw new Error(body?.error ?? "The files did not upload. Try again.");
+  if (!Array.isArray(body?.attachments)) throw new Error("The files did not upload. Try again.");
+  return body.attachments;
+}
+
 export function AgentChat({
   chatHistoryEnabled,
   sessionId,
   sessionless = false,
+  voiceEnabled,
 }: {
   readonly chatHistoryEnabled: boolean;
   readonly sessionId?: string;
   readonly sessionless?: boolean;
+  readonly voiceEnabled: boolean;
 }) {
   const [cancellationError, setCancellationError] = useState<string>();
+  const [messageError, setMessageError] = useState<string>();
+  const [savedMessages, setSavedMessages] = useState<SavedChatMessage[]>([]);
+  const savedMessageIds = useRef(new Set<string>());
+  // Files stored for messages this tab sent, keyed by the message eve shows.
+  const pendingAttachments = useRef<{ attachments: ChatAttachmentView[]; text: string }[]>([]);
+  const [attachmentsByMessageId, setAttachmentsByMessageId] = useState<
+    Record<string, readonly ChatAttachmentView[]>
+  >({});
   const [hasInputText, setHasInputText] = useState(false);
   const [receipt, setReceipt] = useState<(ReceiptDraft & { token: string }) | undefined>();
+  const [buildTimer, setBuildTimer] = useState<BuildTimerState>({ phase: "idle" });
+  // The estimate the timer is comparing against, kept for the turn that ends.
+  const estimateRef = useRef<{
+    estimateSeconds: number | null;
+    recentActuals: number[];
+    sampleSize: number;
+  }>({ estimateSeconds: null, recentActuals: [], sampleSize: 0 });
   const hasSubmittedMessage = useRef(false);
   const pendingSessionTitle = useRef<string | undefined>(undefined);
   const recordedSessionIds = useRef(new Set<string>());
@@ -94,6 +220,114 @@ export function AgentChat({
     );
   };
   /**
+   * Starts the timer the moment a task is sent. The estimate comes from the
+   * server's stored history; with no history it stays null and says so.
+   */
+  const startBuildTimer = async (prompt: string) => {
+    const startedAt = Date.now();
+    estimateRef.current = { estimateSeconds: null, recentActuals: [], sampleSize: 0 };
+    setBuildTimer({ phase: "estimating", startedAt });
+
+    try {
+      const response = await fetch("/api/build-timings/estimate", {
+        body: JSON.stringify({ prompt }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        estimateSeconds?: number | null;
+        recentActuals?: number[];
+        sampleSize?: number;
+      };
+      const estimateSeconds =
+        typeof body.estimateSeconds === "number" ? body.estimateSeconds : null;
+      estimateRef.current = {
+        estimateSeconds,
+        recentActuals: Array.isArray(body.recentActuals) ? body.recentActuals : [],
+        sampleSize: typeof body.sampleSize === "number" ? body.sampleSize : 0,
+      };
+      setBuildTimer({
+        estimateSeconds,
+        phase: "running",
+        sampleSize: estimateRef.current.sampleSize,
+        startedAt,
+      });
+    } catch {
+      setBuildTimer({ estimateSeconds: null, phase: "running", sampleSize: 0, startedAt });
+    }
+  };
+
+  /**
+   * Closes the timer with the time the turn measured, Toby's explanation of the
+   * gap, and one saved row so the next estimate has this build to learn from.
+   */
+  const recordBuildTiming = (
+    draft: ReceiptDraft,
+    turnCalls: readonly {
+      endedAt?: string;
+      error?: { message: string };
+      label: string;
+      name: string;
+      startedAt?: string;
+      state?: string;
+    }[],
+  ) => {
+    const measurement = measureSteps(
+      turnCalls.map((call) => ({
+        endedAt: call.endedAt,
+        error: call.error?.message,
+        label: call.label,
+        name: call.name,
+        startedAt: call.startedAt,
+        state: call.state,
+      })),
+    );
+    const taskType = classifyTask(draft.prompt);
+    const { estimateSeconds, recentActuals } = estimateRef.current;
+    const cause = explainTiming({
+      actualSeconds: draft.durationSeconds,
+      estimateSeconds,
+      measurement,
+      recentActuals,
+      taskType,
+    });
+
+    setBuildTimer({
+      actualSeconds: draft.durationSeconds,
+      cause,
+      estimateSeconds,
+      phase: "done",
+    });
+
+    // The record is additive: a store that is off or unreachable never interrupts
+    // the conversation, and the timer still shows the measured result.
+    void fetch("/api/build-timings", {
+      body: JSON.stringify({
+        actualSeconds: draft.durationSeconds,
+        cause,
+        estimateSeconds,
+        failedSteps: measurement.failed,
+        prompt: draft.prompt,
+        stepCount: measurement.total,
+        steps: turnCalls.map((call) => ({
+          label: call.label.slice(0, 200),
+          seconds:
+            call.startedAt === undefined || call.endedAt === undefined
+              ? null
+              : Math.max(
+                  0,
+                  Math.round((Date.parse(call.endedAt) - Date.parse(call.startedAt)) / 1000),
+                ),
+          state: call.state ?? "unknown",
+        })),
+        taskType,
+      }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    }).catch(() => undefined);
+  };
+
+  /**
    * A finished turn becomes a task with a proof receipt: its ordered tool steps, the
    * test counts those commands reported, and Verified only when they passed.
    */
@@ -105,7 +339,10 @@ export function AgentChat({
 
     const turnCalls = calls(view, { kind: "tool", turnId: turn.turnId });
     // A plain answer did no work, so it is a conversation, not a task.
-    if (turnCalls.length === 0) return;
+    if (turnCalls.length === 0) {
+      setBuildTimer({ phase: "idle" });
+      return;
+    }
     recordedTurnIds.current.add(turn.turnId);
 
     const asked = deliveries(view, { turnId: turn.turnId })
@@ -130,6 +367,8 @@ export function AgentChat({
       },
       { endedAt: turn.endedAt, startedAt: turn.startedAt },
     );
+
+    recordBuildTiming(draft, turnCalls);
 
     // The receipt is additive: a store that is switched off or unreachable never
     // interrupts the conversation.
@@ -167,10 +406,93 @@ export function AgentChat({
     },
   });
 
+  // The saved files wait here until eve shows the message they belong to, then
+  // they are pinned to that message id and never move again.
+  useEffect(() => {
+    if (pendingAttachments.current.length === 0) return;
+    const claimed = new Set<number>();
+    const found: Record<string, ChatAttachmentView[]> = {};
+    for (const message of agent.messages) {
+      if (message.role !== "user") continue;
+      const text = message.parts
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("\n")
+        .trim();
+      const index = pendingAttachments.current.findIndex(
+        (pending, position) => !claimed.has(position) && pending.text === text,
+      );
+      if (index === -1) continue;
+      claimed.add(index);
+      found[message.id] = pendingAttachments.current[index]!.attachments;
+    }
+    if (claimed.size === 0) return;
+    pendingAttachments.current = pendingAttachments.current.filter(
+      (_, index) => !claimed.has(index),
+    );
+    setAttachmentsByMessageId((previous) => ({ ...previous, ...found }));
+  }, [agent.messages]);
+
+  // The stored conversation belongs to the account, and it is shown on the new
+  // chat page, which has no eve session of its own to resume.
+  useEffect(() => {
+    if (sessionId !== undefined) return;
+    const controller = new AbortController();
+    fetch("/api/chat-messages?limit=50", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const body = (await response.json()) as { messages?: SavedChatMessage[] };
+        setSavedMessages(body.messages ?? []);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [sessionId]);
+
+  // One row per finished reply. A failed turn has no reply text, so it saves none.
+  useEffect(() => {
+    if (!chatHistoryEnabled || agent.status === "busy" || agent.status === "resuming") return;
+    for (const message of agent.messages) {
+      if (message.role !== "assistant" || savedMessageIds.current.has(message.id)) continue;
+      const text = message.parts
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("\n")
+        .trim();
+      if (text.length === 0) continue;
+      savedMessageIds.current.add(message.id);
+      void postChatMessage({
+        content: text,
+        role: "assistant",
+        sessionId: agent.session?.sessionId ?? null,
+      });
+    }
+  }, [agent.messages, agent.session?.sessionId, agent.status, chatHistoryEnabled]);
+
   const isBusy = agent.status === "busy";
   // A turn waiting on a person is open while the store is idle; it still takes steering and Stop.
   const turnOpen = activeTurn(agent.view) !== undefined;
   const isResuming = agent.status === "resuming";
+
+  // The step the running turn declared, read the way agent/agent.ts reads it: the
+  // latest completed `loop_step` call in that turn. No open turn means no step.
+  const runningTurn = activeTurn(agent.view);
+  const declaredStep =
+    runningTurn === undefined
+      ? undefined
+      : calls(agent.view, { name: LOOP_STEP_TOOL, turnId: runningTurn.turnId })
+          .filter((call) => call.state === "completed")
+          .at(-1);
+  // `understand` lights no rail step, so the rail stays dark until plan is declared.
+  const loopStep: LoopStep | null =
+    declaredStep === undefined ? null : stepFromCall(declaredStep);
+
+  // Dictation writes into the uncontrolled text box the way the form reads it.
+  const dictation = useDictation((spoken) => {
+    const box = document.querySelector<HTMLTextAreaElement>('textarea[name="message"]');
+    if (box === null) return;
+    const next = appendTranscript(box.value, spoken);
+    box.value = next;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    setHasInputText(next.trim().length > 0);
+  });
   const isEmpty = agent.messages.length === 0;
   const lastMessage = agent.messages.at(-1);
   const isPendingAssistantShell =
@@ -188,7 +510,11 @@ export function AgentChat({
       ? "The model is temporarily unavailable. Please try again."
       : failed?.message;
   const errorMessage = cancellationError ?? agent.error?.message ?? turnFailure;
-  const hasConversationContent = sessionless || !isEmpty || errorMessage !== undefined;
+  // Saved messages are the conversation when the new-chat page opens, so the page
+  // shows them instead of the empty hero.
+  const hasSavedConversation = sessionId === undefined && savedMessages.length > 0;
+  const hasConversationContent =
+    sessionless || !isEmpty || errorMessage !== undefined || hasSavedConversation;
   const showConversationLayout = isResuming || hasConversationContent;
   const activeSessionId = sessionId ?? agent.session?.sessionId;
   // A session that ended outside eve never settles its requests, so they stay open, yet it
@@ -213,13 +539,80 @@ export function AgentChat({
 
   const handleSubmit = async (message: PromptInputMessage) => {
     const text = message.text.trim();
-    if ((text.length === 0 && message.files.length === 0) || isResuming) return;
+    const files = message.files;
+    if (isResuming || isBusy) return;
+    // A send ends the dictation, so words said afterwards do not land in the next box.
+    if (dictation.listening) dictation.stop();
+    if (text.length === 0 && files.length === 0) {
+      setMessageError(chatMessageError(text));
+      return;
+    }
+    if (text.length > 0) {
+      const textError = chatMessageError(text);
+      if (textError !== undefined) {
+        setMessageError(textError);
+        restoreComposerText(text);
+        return;
+      }
+    }
+
+    // Count the send before it happens: over the daily cap the chat shows a
+    // clear line and nothing is sent, so no model call can run.
+    const admission = await reserveChatMessage();
+    if (!admission.allowed) {
+      setMessageError(admission.message);
+      restoreComposerText(text);
+      return;
+    }
+
+    setMessageError(undefined);
+    const sessionForMessage = agent.session?.sessionId ?? null;
+    // A file belongs to a saved message, so the message is saved first when files
+    // are present. If either step fails, the send stops and the composer keeps
+    // its chips: nothing was sent and nothing claims the files were.
+    const prompt =
+      text.length > 0
+        ? text
+        : `Attached: ${files.map((file) => file.filename ?? "file").join(", ")}`;
+
+    if (files.length > 0) {
+      if (!chatHistoryEnabled) {
+        setMessageError("Sending files needs the message store. Try again later.");
+        restoreComposerText(text);
+        throw new Error("Chat history is off, so the files cannot be sent.");
+      }
+      const messageId = await postChatMessage({
+        content: prompt,
+        role: "user",
+        sessionId: sessionForMessage,
+      });
+      if (messageId === undefined) {
+        setMessageError("The message did not save, so the files were not sent. Try again.");
+        restoreComposerText(text);
+        throw new Error("The message did not save.");
+      }
+      try {
+        const stored = await uploadChatAttachments(files, messageId);
+        pendingAttachments.current.push({ attachments: stored, text: prompt });
+      } catch (error) {
+        setMessageError(
+          error instanceof Error ? error.message : "The files did not upload. Try again.",
+        );
+        restoreComposerText(text);
+        throw error;
+      }
+    } else if (chatHistoryEnabled) {
+      // The conversation record is additive: a failed save never blocks a send.
+      void postChatMessage({ content: prompt, role: "user", sessionId: sessionForMessage });
+    }
 
     setHasInputText(false);
     setCancellationError(undefined);
     setReceipt(undefined);
-    pendingSessionTitle.current = text.slice(0, 120) || DEFAULT_CHAT_TITLE;
+    pendingSessionTitle.current = prompt.slice(0, 120) || DEFAULT_CHAT_TITLE;
     hasSubmittedMessage.current = true;
+    // The timer starts on the send, not when the first token arrives.
+    void startBuildTimer(prompt);
     if (agent.session !== undefined) {
       replaceSessionRoute(agent.session.sessionId);
       // A session prewarmed while typing exists before its first message is admitted.
@@ -227,40 +620,54 @@ export function AgentChat({
     }
     const options = turnOpen ? { turnPolicy: "steer" as const } : undefined;
 
-    if (message.files.length === 0) {
-      await agent.send(text, options);
-      return;
-    }
-
-    const parts: MessagePart[] = [];
-    if (text.length > 0) {
-      parts.push({ text, type: "text" });
-    }
-    for (const file of message.files) {
-      parts.push({
-        data: file.url,
-        filename: file.filename,
-        mediaType: file.mediaType,
-        type: "file",
-      });
-    }
-
-    await agent.send(parts, options);
+    await agent.send(prompt, options);
   };
 
   const composer = (
-    <PromptInput onSubmit={handleSubmit}>
+    <PromptInput
+      accept={CHAT_ATTACHMENT_ACCEPT}
+      maxFileSize={MAX_CHAT_ATTACHMENT_BYTES}
+      maxFiles={MAX_CHAT_ATTACHMENTS}
+      multiple
+      onError={(error) =>
+        setMessageError(
+          error.code === "max_file_size"
+            ? "Each file can be up to 5 MB."
+            : error.code === "max_files"
+              ? `Add up to ${MAX_CHAT_ATTACHMENTS} files to one message.`
+              : "That file type is not accepted. Use png, jpg, gif, webp, pdf, txt, csv, md, json, docx or xlsx.",
+        )
+      }
+      onSubmit={handleSubmit}
+    >
+      <PromptInputAttachmentChips />
       <PromptInputTextarea
         disabled={isResuming}
         onChange={(event) => setHasInputText(event.currentTarget.value.trim().length > 0)}
         placeholder="Fix my repo, or build me something new…"
       />
-      <ComposerAction
-        hasInputText={hasInputText}
-        canCancel={turnOpen}
-        isResuming={isResuming}
-        onCancel={requestCancellation}
-      />
+      {/* Attach, dictate and send sit in one row under the text, so the message
+          box needs no room reserved for a button. */}
+      <div
+        className="flex w-full items-center justify-between gap-2 px-2 pb-1.5"
+        data-align="block-end"
+        data-testid="composer-actions"
+      >
+        <div className="flex items-center gap-1">
+          <PromptInputAddButton
+            accept={CHAT_ATTACHMENT_ACCEPT}
+            className="static"
+            disabled={isResuming}
+          />
+          <DictationButton dictation={dictation} disabled={isResuming} />
+        </div>
+        <ComposerAction
+          canCancel={turnOpen}
+          className="static"
+          isResuming={isResuming}
+          onCancel={requestCancellation}
+        />
+      </div>
     </PromptInput>
   );
 
@@ -288,16 +695,30 @@ export function AgentChat({
               {chatHistoryEnabled && sessionless && isEmpty && !isResuming ? (
                 <RecentSessions />
               ) : null}
+              {savedMessages.length > 0 && isEmpty ? (
+                <section aria-label="Saved chat">
+                  {savedMessages.map((saved) => (
+                    <Message from={saved.role} key={saved.id}>
+                      <MessageContent>
+                        <ChatAttachments attachments={saved.attachments ?? []} />
+                        <MessageResponse caret="block">{saved.content}</MessageResponse>
+                      </MessageContent>
+                    </Message>
+                  ))}
+                </section>
+              ) : null}
               {agent.messages.map((message) =>
                 showPendingThinking &&
                 isPendingAssistantShell &&
                 message.id === lastMessage.id ? null : (
                   <AgentMessage
+                    attachments={attachmentsByMessageId[message.id]}
                     canRespond={canRespond}
                     key={message.id}
                     message={message}
                     questionsFor={questionsFor}
                     view={agent.view}
+                    voiceEnabled={voiceEnabled}
                     onAnswers={async (answers) => {
                       setCancellationError(undefined);
                       await agent.respond(answers).catch((cause: unknown) => {
@@ -322,19 +743,59 @@ export function AgentChat({
             "mx-auto w-full px-4 sm:px-6",
             showConversationLayout
               ? "fixed bottom-0 left-1/2 z-20 max-w-3xl -translate-x-1/2 pb-6"
-              : "flex max-w-4xl flex-1 flex-col items-center justify-center gap-10 pb-[12vh] pt-24",
+              : "flex max-w-4xl flex-1 flex-col items-center justify-center gap-3 pb-4 pt-8 sm:gap-10 sm:pb-[12vh] sm:pt-24",
           )}
         >
           {showConversationLayout ? null : <WorkspaceHero />}
           <div
             className={cn(
-              "w-full rounded-3xl border p-1 shadow-[0_0_60px_rgba(56,189,248,0.4)]",
+              "relative w-full rounded-3xl border p-1 shadow-[0_0_60px_rgba(106,63,160,0.45)]",
               showConversationLayout
-                ? "border-cyan-400/30 bg-[#040812cc] backdrop-blur-xl"
-                : "border-cyan-300/30 bg-[#050c19d9] backdrop-blur-2xl",
+                ? "border-[color:var(--brand-purple)]/50 bg-[#0a0512cc] backdrop-blur-xl"
+                : "border-[color:var(--brand-purple)]/40 bg-[#0a0512d9] backdrop-blur-2xl",
             )}
           >
+            {messageError ? (
+              <p
+                className="mx-2 mt-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+                role="alert"
+              >
+                {messageError}
+              </p>
+            ) : null}
+            <div className="px-2 pt-2">
+              <BuildTimer state={buildTimer} />
+            </div>
+            <LoopRail active={loopStep} />
             {composer}
+            <div className="flex items-center justify-between gap-3 px-3 pt-0.5 pb-1">
+              <p
+                className="truncate font-mono text-[10px] text-white/55"
+                data-testid="model-label"
+                title="Model for the current loop step"
+              >
+                {modelLabel(loopStep)}
+              </p>
+              {dictation.listening ? (
+                <p
+                  className="flex shrink-0 items-center gap-1.5 text-[10px] text-[color:var(--brand-gold)]"
+                  data-testid="dictation-listening"
+                >
+                  <span className="size-1.5 animate-pulse rounded-full bg-[color:var(--brand-gold)] motion-reduce:animate-none" />
+                  Listening…
+                </p>
+              ) : null}
+            </div>
+            {dictation.error === undefined ? null : (
+              <p
+                className="px-3 pb-1 text-[11px] text-destructive"
+                data-testid="dictation-error"
+                role="alert"
+              >
+                {dictation.error}
+              </p>
+            )}
+            <TobyFace caption={captionFor(loopStep)} coding={isBusy} />
           </div>
         </div>
       </div>
@@ -344,15 +805,15 @@ export function AgentChat({
 
 function WorkspaceHero() {
   return (
-    <div className="flex flex-col items-center gap-6 text-center text-slate-100">
-      <span className="text-[11px] tracking-[0.5em] text-cyan-200/90 uppercase">
+    <div className="flex flex-col items-center gap-3 text-center text-white sm:gap-6">
+      <span className="section-label text-[11px] tracking-[0.5em] uppercase">
         AI coding agent
       </span>
       <div className="space-y-4">
-        <p className="text-4xl font-semibold tracking-tight text-white drop-shadow-[0_0_25px_rgba(14,165,233,0.65)] sm:text-5xl">
+        <p className="text-4xl font-semibold tracking-tight text-white drop-shadow-[0_0_25px_rgba(106,63,160,0.75)] sm:text-5xl">
           Toby the Coder
         </p>
-        <p className="text-base text-slate-200 sm:text-lg">
+        <p className="text-base text-white sm:text-lg">
           Tell Toby what to build or what is broken. It plans, writes the code, runs it, tests it and
           fixes what fails before it calls it done.
         </p>
@@ -378,45 +839,43 @@ function HeroStat({
   readonly detail: string;
 }) {
   return (
-    <div className="flex flex-col items-center gap-1 rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-center shadow-[0_0_35px_rgba(14,165,233,0.35)]">
-      <span className="rounded-full bg-cyan-400/20 p-2 text-cyan-200">
+    <div className="flex flex-col items-center gap-1 rounded-2xl border border-white/15 bg-white/5 px-4 py-2 text-center shadow-[0_0_35px_rgba(106,63,160,0.4)] sm:py-3">
+      <span className="rounded-full bg-[color:var(--brand-gold)]/20 p-2 text-[color:var(--brand-gold)]">
         <Icon className="size-4" />
       </span>
       <p className="text-2xl font-semibold text-white">{value}</p>
-      <p className="text-[10px] uppercase tracking-[0.5em] text-cyan-100/80">{label}</p>
-      <p className="text-sm text-slate-200/80">{detail}</p>
+      <p className="section-label text-[10px] uppercase tracking-[0.5em]">{label}</p>
+      <p className="text-sm text-white/80">{detail}</p>
     </div>
   );
 }
 
 function ComposerAction({
-  hasInputText,
   canCancel,
+  className,
   isResuming,
   onCancel,
 }: {
-  readonly hasInputText: boolean;
   readonly canCancel: boolean;
+  readonly className?: string;
   readonly isResuming: boolean;
   readonly onCancel: () => void;
 }) {
-  const attachments = usePromptInputAttachments();
-  const canSubmit = hasInputText || attachments.files.length > 0;
-
-  if (!canCancel || canSubmit) {
-    return <PromptInputSubmit disabled={isResuming} />;
+  // One message at a time: while a reply streams the button is Stop, not Send.
+  if (canCancel) {
+    return (
+      <PromptInputButton
+        aria-label="Stop"
+        className={className}
+        onClick={onCancel}
+        variant="outline"
+      >
+        <SquareIcon className="size-3 fill-current" />
+      </PromptInputButton>
+    );
   }
 
-  return (
-    <PromptInputButton
-      aria-label="Stop"
-      className="absolute right-2.5 bottom-2.5"
-      onClick={onCancel}
-      variant="outline"
-    >
-      <SquareIcon className="size-3 fill-current" />
-    </PromptInputButton>
-  );
+  return <PromptInputSubmit className={className} disabled={isResuming} />;
 }
 
 function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly token: string } }) {
@@ -431,7 +890,7 @@ function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly 
   return (
     <section className="rounded-2xl border border-white/15 bg-white/[0.04] p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <ShieldCheckIcon className="size-4 text-cyan-300" />
+        <ShieldCheckIcon className="size-4 text-[color:var(--brand-gold)]" />
         <h2 className="text-sm font-medium text-white">Proof receipt</h2>
         <span
           className={
@@ -443,14 +902,14 @@ function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly 
           {receipt.verified ? "Verified" : "Needs Attention"}
         </span>
       </div>
-      <p className="mt-2 text-sm leading-6 break-words text-slate-300">{receipt.summary}</p>
-      <p className="mt-1 text-xs text-slate-400">
+      <p className="mt-2 text-sm leading-6 break-words text-white">{receipt.summary}</p>
+      <p className="mt-1 text-xs text-white">
         {receipt.passed} passed · {receipt.failed} failed · {humanDuration(receipt.durationSeconds)} ·{" "}
         {receipt.events.length} step{receipt.events.length === 1 ? "" : "s"}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Link
-          className="rounded-full border border-white/20 px-3 py-1.5 text-xs text-slate-100 transition hover:border-cyan-300/60"
+          className="rounded-full border border-white/20 px-3 py-1.5 text-xs text-white transition hover:border-[color:var(--brand-gold)]"
           href={path}
           target="_blank"
         >
@@ -517,8 +976,8 @@ function ErrorMessage({ message }: { readonly message: string }) {
 function ChatHeader({ canStartNewChat }: { readonly canStartNewChat: boolean }) {
   return (
     <header className="pointer-events-none fixed top-0 right-0 left-0 z-30 h-16">
-      <div className="relative mx-auto flex h-full w-full max-w-4xl items-center justify-center border-b border-white/10 bg-[#030714cc] px-24 backdrop-blur-2xl">
-        <span className="truncate text-sm uppercase tracking-[0.4em] text-cyan-100/80">
+      <div className="relative mx-auto flex h-full w-full max-w-4xl items-center justify-center border-b border-white/10 bg-[#07040ccc] px-24 backdrop-blur-2xl">
+        <span className="truncate section-label text-sm uppercase tracking-[0.4em]">
           {AGENT_NAME}
         </span>
         {canStartNewChat ? (
@@ -565,7 +1024,7 @@ function activityLabel(activity: Activity): string {
     case "compacting":
       return "Compacting the conversation";
     default:
-      return "Thinking";
+      return "Toby is typing…";
   }
 }
 

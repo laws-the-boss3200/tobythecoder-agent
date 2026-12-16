@@ -1,0 +1,110 @@
+import { createGateway, wrapLanguageModel } from "ai";
+
+import { GROQ_CHAT_MODEL_ID, groqChatModel } from "./groq-chat.ts";
+import { requestyIsConfigured, requestyModel } from "./requesty.ts";
+import { CHEAP_MODEL, applyCallLimits, maxOutputTokensForModel, type ModelCallOptions } from "./spend-limits.ts";
+
+/**
+ * The one model call path for eve's own turns.
+ *
+ * eve resolves a gateway model-id string through the AI SDK's global default
+ * provider (`globalThis.AI_SDK_DEFAULT_PROVIDER`, or the `gateway` export when
+ * that is unset). So when this provider is installed, every turn call eve makes
+ * — the chat answer, each loop step and the compaction summary — is handed to
+ * the wrapper below before it reaches the gateway. eve still sees a plain model
+ * id, which keeps its tools, hooks and durable turn state unchanged.
+ *
+ * Two ids are special:
+ *  - `GROQ_CHAT_MODEL_ID` is the chat answer, which Groq serves so a plain reply
+ *    costs no gateway credits. If Groq cannot answer, that call runs on the
+ *    gateway chat model instead (agent/lib/groq-chat.ts logs why).
+ *  - every other id is a loop-step model, wrapped in `applyCallLimits()`: one
+ *    call never leaves without a maxOutputTokens value, and its prompt is
+ *    trimmed to the history budget.
+ *
+ * Those loop-step calls run on Requesty when REQUESTY_API_KEY is set: the router
+ * is the main provider and the gateway is the backup behind it, so one failed
+ * router call does not end the turn (agent/lib/requesty.ts).
+ */
+
+/** The part of an AI SDK provider this module needs. */
+interface ProviderLike {
+  languageModel(id: string): unknown;
+}
+
+/** A model wrapper that reads and rewrites the call options before the provider sees them. */
+function capMiddleware(modelId: string) {
+  return {
+    specificationVersion: "v4" as const,
+    async transformParams({ params }: { params: Record<string, unknown> }) {
+      return applyCallLimits(
+        params as ModelCallOptions,
+        null,
+        maxOutputTokensForModel(modelId),
+      );
+    },
+  };
+}
+
+/** One gateway model with the spend limits applied to every call. */
+function gatewayModel(base: ProviderLike, id: string) {
+  return wrapLanguageModel({
+    model: base.languageModel(id) as never,
+    middleware: capMiddleware(id) as never,
+  });
+}
+
+/**
+ * One loop-step model: the router first, the gateway behind it. The router gets
+ * the id it serves and applies the limits itself; the gateway keeps the id the
+ * routes name and arrives already capped, so the fallback is one call either way.
+ */
+function routedModel(base: ProviderLike, id: string) {
+  return requestyModel(id, { fallback: () => gatewayModel(base, id) as never }) as never;
+}
+
+/**
+ * A gateway provider whose every model applies the output cap and the history
+ * cap, and whose chat id is served by Groq. `base` is the real gateway in
+ * production; tests pass a fake one so the gateway they see is the options this
+ * module produced.
+ */
+export function guardedProvider<T extends ProviderLike>(base: T) {
+  return {
+    specificationVersion: "v4",
+    languageModel(id: string) {
+      if (id === GROQ_CHAT_MODEL_ID) {
+        // The chat answer runs on Groq. If Groq cannot answer this turn, the
+        // same call is retried on the gateway chat model, with the same limits.
+        return groqChatModel({ fallback: () => gatewayModel(base, CHEAP_MODEL) as never }) as never;
+      }
+
+      return requestyIsConfigured() ? (routedModel(base, id) as never) : gatewayModel(base, id);
+    },
+  };
+}
+
+/** True when a credential exists for the real gateway. */
+function hasGatewayCredential(): boolean {
+  return Boolean(
+    process.env.AI_GATEWAY_API_KEY?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim(),
+  );
+}
+
+/**
+ * Installs the guarded provider as the AI SDK's default, once per process.
+ *
+ * Returns true when this process now sends every gateway model call through the
+ * limits. It does nothing when something already set the default (a test or a
+ * host owns it), or when no gateway credential is present: `eve dev` then keeps
+ * its own local credential broker, and no paid call can run without a key.
+ */
+export function installGuardedGateway(): boolean {
+  const globals = globalThis as { AI_SDK_DEFAULT_PROVIDER?: unknown };
+  if (globals.AI_SDK_DEFAULT_PROVIDER !== undefined) return false;
+  if (!hasGatewayCredential()) return false;
+
+  const base = createGateway();
+  globals.AI_SDK_DEFAULT_PROVIDER = guardedProvider(base as unknown as ProviderLike);
+  return true;
+}
