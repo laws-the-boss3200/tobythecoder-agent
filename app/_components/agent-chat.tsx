@@ -101,13 +101,45 @@ function restoreComposerText(text: string) {
  * sent. A refusal carries the line the chat shows; a check that cannot run is
  * also a refusal, so an unreachable limit can never let a send through.
  */
-async function reserveChatMessage(): Promise<{ readonly allowed: boolean; readonly message?: string }> {
+type UsageSnapshot = {
+  readonly limit: number;
+  readonly plan: string;
+  readonly remaining: number;
+  readonly used: number;
+};
+
+type UsageState =
+  | { readonly status: "loading" }
+  | { readonly status: "ready"; readonly usage: UsageSnapshot }
+  | { readonly status: "error" };
+
+function usageFromBody(body: unknown): UsageSnapshot | undefined {
+  if (body === null || typeof body !== "object") return undefined;
+  const value = body as Record<string, unknown>;
+  if (
+    typeof value.limit !== "number" ||
+    typeof value.used !== "number" ||
+    typeof value.remaining !== "number" ||
+    typeof value.plan !== "string"
+  ) {
+    return undefined;
+  }
+  return { limit: value.limit, plan: value.plan, remaining: value.remaining, used: value.used };
+}
+
+async function reserveChatMessage(): Promise<{
+  readonly allowed: boolean;
+  readonly message?: string;
+  readonly usage?: UsageSnapshot;
+}> {
   try {
     const response = await fetch("/api/chat-quota", { method: "POST" });
     const body = (await response.json().catch(() => null)) as
       | { allowed?: unknown; error?: unknown }
       | null;
-    if (response.ok && body?.allowed === true) return { allowed: true };
+    if (response.ok && body?.allowed === true) {
+      return { allowed: true, usage: usageFromBody(body) };
+    }
     return {
       allowed: false,
       message:
@@ -186,7 +218,22 @@ export function AgentChat({
     Record<string, readonly ChatAttachmentView[]>
   >({});
   const [hasInputText, setHasInputText] = useState(false);
+  const [usage, setUsage] = useState<UsageState>({ status: "loading" });
   const [receipt, setReceipt] = useState<(ReceiptDraft & { token: string }) | undefined>();
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/chat-quota", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Usage returned ${response.status}`);
+        const snapshot = usageFromBody(await response.json());
+        if (!snapshot) throw new Error("Usage was not in the answer.");
+        setUsage({ status: "ready", usage: snapshot });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUsage({ status: "error" });
+      });
+    return () => controller.abort();
+  }, []);
   const [buildTimer, setBuildTimer] = useState<BuildTimerState>({ phase: "idle" });
   // The estimate the timer is comparing against, kept for the turn that ends.
   const estimateRef = useRef<{
@@ -564,6 +611,7 @@ export function AgentChat({
       restoreComposerText(text);
       return;
     }
+    if (admission.usage) setUsage({ status: "ready", usage: admission.usage });
 
     setMessageError(undefined);
     const sessionForMessage = agent.session?.sessionId ?? null;
@@ -776,15 +824,18 @@ export function AgentChat({
               >
                 {modelLabel(loopStep)}
               </p>
-              {dictation.listening ? (
-                <p
-                  className="flex shrink-0 items-center gap-1.5 text-[10px] text-[color:var(--brand-gold)]"
-                  data-testid="dictation-listening"
-                >
-                  <span className="size-1.5 animate-pulse rounded-full bg-[color:var(--brand-gold)] motion-reduce:animate-none" />
-                  Listening…
-                </p>
-              ) : null}
+              <div className="flex shrink-0 items-center gap-3">
+                {dictation.listening ? (
+                  <p
+                    className="flex shrink-0 items-center gap-1.5 text-[10px] text-[color:var(--brand-gold)]"
+                    data-testid="dictation-listening"
+                  >
+                    <span className="size-1.5 animate-pulse rounded-full bg-[color:var(--brand-gold)] motion-reduce:animate-none" />
+                    Listening…
+                  </p>
+                ) : null}
+                <UsageMeter state={usage} />
+              </div>
             </div>
             {dictation.error === undefined ? null : (
               <p
@@ -876,6 +927,22 @@ function ComposerAction({
   }
 
   return <PromptInputSubmit className={className} disabled={isResuming} />;
+}
+
+function UsageMeter({ state }: { readonly state: UsageState }) {
+  if (state.status !== "ready") return null;
+  const { limit, plan, remaining, used } = state.usage;
+  return (
+    <p
+      className="shrink-0 text-[10px] whitespace-nowrap text-white/75"
+      data-testid="usage-meter"
+      title="Daily messages used today. The count resets at midnight UTC."
+    >
+      {remaining > 0
+        ? `${plan} · ${used}/${limit} messages today`
+        : `${plan} · daily limit reached`}
+    </p>
+  );
 }
 
 function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly token: string } }) {

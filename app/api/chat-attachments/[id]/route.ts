@@ -6,5 +6,6 @@ export const runtime = "nodejs";
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const caller = await resolveSignedInCaller(request);
   const { id } = await params;
-  return readChatAttachment(id, caller?.email);
+  const download = new URL(request.url).searchParams.get("download") === "1";
+  return readChatAttachment(id, caller?.email, { download });
 }

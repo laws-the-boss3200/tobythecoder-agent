@@ -99,10 +99,11 @@ create index if not exists build_timings_type_created_idx
   on build_timings (task_type, created_at desc);
 
 -- Repositories connected from GitHub into the storage centre. repo_id is
--- GitHub's numeric id, so the same repo cannot be stored twice.
+-- GitHub's numeric id; each account stores its own row for a repo, so the
+-- uniqueness is per owner rather than global.
 create table if not exists connected_repos (
   id text primary key,
-  repo_id bigint not null unique,
+  repo_id bigint not null,
   owner text not null,
   name text not null,
   full_name text not null,
@@ -119,6 +120,12 @@ create table if not exists connected_repos (
 
 create index if not exists connected_repos_connected_idx
   on connected_repos (connected_at desc);
+
+create unique index if not exists connected_repos_owner_repo_idx
+  on connected_repos (connected_by, repo_id);
+
+create index if not exists connected_repos_owner_connected_idx
+  on connected_repos (connected_by, connected_at desc);
 
 alter table chat_sessions enable row level security;
 alter table tasks enable row level security;

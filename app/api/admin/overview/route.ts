@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { resolveCaller } from "@/lib/api-auth";
 import { isAdminEmail } from "@/lib/admin";
-import { isDatabaseEnabled, listBuildTimings, listConnectedRepos } from "@/lib/db";
+import {
+  getAnalyticsSummary,
+  isDatabaseEnabled,
+  listBuildTimings,
+  listConnectedRepos,
+  listContactMessages,
+} from "@/lib/db";
 import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -22,11 +28,13 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [timings, repos] = await Promise.all([
+    const [timings, repos, contacts, analytics] = await Promise.all([
       listBuildTimings({ limit: 50 }),
       listConnectedRepos(100),
+      listContactMessages(50),
+      getAnalyticsSummary(7),
     ]);
-    return NextResponse.json({ email: caller.email, repos, timings });
+    return NextResponse.json({ analytics, contacts, email: caller.email, repos, timings });
   } catch (error) {
     logger.error("Unable to read the admin overview", {
       error: (error as Error | undefined)?.message,

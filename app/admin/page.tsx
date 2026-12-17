@@ -5,7 +5,13 @@ import { SiteFooter, SiteHeader } from "@/app/_components/site-chrome";
 import { ADMIN_EMAILS, isAdminEmail } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { formatDifference, formatSeconds } from "@/lib/build-timing";
-import { isDatabaseEnabled, listBuildTimings, listConnectedRepos } from "@/lib/db";
+import {
+  getAnalyticsSummary,
+  isDatabaseEnabled,
+  listBuildTimings,
+  listConnectedRepos,
+  listContactMessages,
+} from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -52,10 +58,22 @@ export default async function AdminPage() {
 
   let timings: Awaited<ReturnType<typeof listBuildTimings>> = [];
   let repos: Awaited<ReturnType<typeof listConnectedRepos>> = [];
+  let contacts: Awaited<ReturnType<typeof listContactMessages>> = [];
+  let analytics: Awaited<ReturnType<typeof getAnalyticsSummary>> = {
+    days: [],
+    since: "",
+    topPages: [],
+    totalViews: 0,
+  };
   let loadError: string | undefined;
   if (isDatabaseEnabled()) {
     try {
-      [timings, repos] = await Promise.all([listBuildTimings({ limit: 50 }), listConnectedRepos(100)]);
+      [timings, repos, contacts, analytics] = await Promise.all([
+        listBuildTimings({ limit: 50 }),
+        listConnectedRepos(100),
+        listContactMessages(50),
+        getAnalyticsSummary(7),
+      ]);
     } catch (error) {
       loadError = (error as Error).message;
     }
@@ -83,6 +101,86 @@ export default async function AdminPage() {
           ) : null}
 
           <section className="mt-10">
+            <h2 className="text-2xl font-semibold tracking-tight text-white">Page views</h2>
+            <p className="mt-2 text-sm text-white">
+              {analytics.totalViews.toLocaleString("en-US")} first-party view
+              {analytics.totalViews === 1 ? "" : "s"} in the last 7 UTC days (since {analytics.since}).
+              No IP addresses, cookies or user ids are stored.
+            </p>
+            {analytics.topPages.length === 0 ? (
+              <p className="mt-3 text-sm text-white">No page view is stored yet.</p>
+            ) : (
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <div className="overflow-x-auto rounded-2xl border border-white/10">
+                  <table className="w-full border-collapse text-left text-sm text-white">
+                    <thead>
+                      <tr className="bg-white/[0.06]">
+                        <th className="section-label px-3 py-2 text-[10px] tracking-[0.25em] uppercase" scope="col">Path</th>
+                        <th className="section-label px-3 py-2 text-[10px] tracking-[0.25em] uppercase" scope="col">Views</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {analytics.topPages.map((page) => (
+                        <tr className="border-t border-white/10" key={page.path}>
+                          <td className="px-3 py-2 break-all">{page.path}</td>
+                          <td className="px-3 py-2">{page.views.toLocaleString("en-US")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="overflow-x-auto rounded-2xl border border-white/10">
+                  <table className="w-full border-collapse text-left text-sm text-white">
+                    <thead>
+                      <tr className="bg-white/[0.06]">
+                        <th className="section-label px-3 py-2 text-[10px] tracking-[0.25em] uppercase" scope="col">Day</th>
+                        <th className="section-label px-3 py-2 text-[10px] tracking-[0.25em] uppercase" scope="col">Views</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {analytics.days.map((day) => (
+                        <tr className="border-t border-white/10" key={day.day}>
+                          <td className="px-3 py-2">{day.day}</td>
+                          <td className="px-3 py-2">{day.views.toLocaleString("en-US")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="mt-12">
+            <h2 className="text-2xl font-semibold tracking-tight text-white">Contact messages</h2>
+            {contacts.length === 0 ? (
+              <p className="mt-3 text-sm text-white">No contact message is stored yet.</p>
+            ) : (
+              <ul className="mt-4 flex flex-col gap-3">
+                {contacts.map((contact) => (
+                  <li className="rounded-2xl border border-white/10 bg-white/[0.04] p-4" key={contact.id}>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-sm font-medium text-white">{contact.name}</p>
+                      <time className="text-xs text-white/80" dateTime={contact.createdAt}>
+                        {new Date(contact.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC
+                      </time>
+                    </div>
+                    <p className="mt-1 text-xs break-all text-white/90">
+                      <a className="underline underline-offset-4" href={`mailto:${contact.email}`}>
+                        {contact.email}
+                      </a>
+                      {contact.subject ? ` · ${contact.subject}` : ""}
+                    </p>
+                    <p className="mt-2 text-sm leading-6 break-words whitespace-pre-wrap text-white">
+                      {contact.message}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="mt-12">
             <h2 className="text-2xl font-semibold tracking-tight text-white">Build memory</h2>
             <p className="mt-2 text-sm text-white">
               {timings.length} finished build{timings.length === 1 ? "" : "s"} stored. Each new

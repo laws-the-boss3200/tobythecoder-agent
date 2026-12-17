@@ -35,7 +35,9 @@ export async function GET(request: Request) {
   }
 
   try {
-    return NextResponse.json({ timings: await listBuildTimings({ limit: 20 }) });
+    return NextResponse.json({
+      timings: await listBuildTimings({ limit: 20, userEmail: caller.email }),
+    });
   } catch (error) {
     logger.error("Unable to read build timings", { error: (error as Error | undefined)?.message });
     return NextResponse.json({ error: "Unable to read build timings." }, { status: 503 });

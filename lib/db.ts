@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { CHAT_ATTACHMENTS_SQL } from "../db/chat-attachments-schema.ts";
 import { CHAT_DAILY_USAGE_SQL } from "../db/chat-daily-schema.ts";
 import { CHAT_MESSAGES_SQL } from "../db/chat-messages-schema.ts";
+import { ENGAGEMENT_SQL } from "../db/engagement-schema.ts";
 import type { ChatAttachmentView } from "./chat-attachment.ts";
 import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema.ts";
 import { SUPABASE_CA_CERTS } from "../db/supabase-ca.ts";
@@ -273,6 +274,224 @@ export async function takeDailyChatMessage(input: {
   }
 
   return { allowed: row.counted, limit, used: row.message_count };
+}
+
+/** How many messages this account has sent today (UTC), without incrementing. */
+export async function getDailyChatUsage(userEmail: string): Promise<{ readonly used: number }> {
+  requireDirectDatabase();
+  await ensureChatDailyUsageSchema();
+
+  const { rows } = await getPool().query<{ message_count: number }>(
+    `select message_count
+       from chat_daily_usage
+      where user_email = $1
+        and usage_day = (now() at time zone 'utc')::date`,
+    [userEmail],
+  );
+  return { used: rows[0]?.message_count ?? 0 };
+}
+
+let engagementReady: Promise<void> | undefined;
+const ENGAGEMENT_EXISTS_SQL = `select (
+  to_regclass('contact_messages') is not null
+  and to_regclass('page_views') is not null
+  and to_regclass('api_rate_limits') is not null
+) as ready`;
+
+/** Creates the contact, analytics and rate-limit tables once per process, on first use. */
+function ensureEngagementSchema(): Promise<void> {
+  engagementReady ??= (async () => {
+    const pool = getPool();
+    const { rows } = await pool.query<{ ready: boolean }>(ENGAGEMENT_EXISTS_SQL);
+    if (rows[0]?.ready === true) return;
+    await pool.query(ENGAGEMENT_SQL);
+  })().catch((cause: unknown) => {
+    engagementReady = undefined;
+    throw cause;
+  });
+  return engagementReady;
+}
+
+export type RateLimitResult = {
+  readonly allowed: boolean;
+  readonly count: number;
+  readonly limit: number;
+  readonly retryAfterSeconds: number;
+};
+
+/**
+ * Atomically counts one hit for a key in a fixed window. The upsert resets an
+ * expired window and increments otherwise, so two requests at the same moment
+ * cannot both pass a nearly full window. Keys are one-way hashes, never raw IPs.
+ */
+export async function consumeRateLimit(input: {
+  readonly key: string;
+  readonly limit: number;
+  readonly windowSeconds: number;
+}): Promise<RateLimitResult> {
+  requireDirectDatabase();
+  await ensureEngagementSchema();
+
+  const limit = Math.max(1, Math.trunc(input.limit));
+  const windowSeconds = Math.max(1, Math.trunc(input.windowSeconds));
+  const { rows } = await getPool().query<{ count: number; retry_after: number }>(
+    `with bumped as (
+       insert into api_rate_limits (key, count, window_started_at, expires_at)
+       values ($1, 1, now(), now() + ($2::int * interval '1 second'))
+       on conflict (key) do update
+          set count = case when api_rate_limits.expires_at <= now() then 1
+                           else api_rate_limits.count + 1 end,
+              window_started_at = case when api_rate_limits.expires_at <= now() then now()
+                                       else api_rate_limits.window_started_at end,
+              expires_at = case when api_rate_limits.expires_at <= now()
+                                then now() + ($2::int * interval '1 second')
+                                else api_rate_limits.expires_at end
+       returning count, expires_at
+     )
+     select count,
+            greatest(1, ceil(extract(epoch from (expires_at - now()))))::int as retry_after
+       from bumped`,
+    [input.key, windowSeconds],
+  );
+  const row = rows[0]!;
+  return {
+    allowed: row.count <= limit,
+    count: row.count,
+    limit,
+    retryAfterSeconds: row.retry_after,
+  };
+}
+
+export type ContactMessageRecord = {
+  readonly createdAt: string;
+  readonly email: string;
+  readonly id: string;
+  readonly message: string;
+  readonly name: string;
+  readonly status: "new" | "read";
+  readonly subject: string | null;
+  readonly userEmail: string | null;
+};
+
+/** Stores one validated contact form message. Returns its row id. */
+export async function saveContactMessage(input: {
+  readonly email: string;
+  readonly message: string;
+  readonly name: string;
+  readonly subject: string | null;
+  readonly userEmail: string | null;
+}): Promise<string> {
+  requireDirectDatabase();
+  await ensureEngagementSchema();
+
+  const id = `contact_${randomUUID().replaceAll("-", "")}`;
+  await getPool().query(
+    `insert into contact_messages (id, name, email, subject, message, user_email)
+     values ($1, $2, $3, $4, $5, $6)`,
+    [id, input.name, input.email, input.subject, input.message, input.userEmail],
+  );
+  return id;
+}
+
+/** The newest contact messages for the founder's admin page. */
+export async function listContactMessages(limit = 50): Promise<ContactMessageRecord[]> {
+  requireDirectDatabase();
+  await ensureEngagementSchema();
+
+  const { rows } = await getPool().query<{
+    created_at: Date;
+    email: string;
+    id: string;
+    message: string;
+    name: string;
+    status: "new" | "read";
+    subject: string | null;
+    user_email: string | null;
+  }>(
+    `select id, name, email, subject, message, user_email, status, created_at
+       from contact_messages
+      order by created_at desc, id desc
+      limit $1`,
+    [Math.min(Math.max(limit, 1), 200)],
+  );
+  return rows.map((row) => ({
+    createdAt: row.created_at.toISOString(),
+    email: row.email,
+    id: row.id,
+    message: row.message,
+    name: row.name,
+    status: row.status,
+    subject: row.subject,
+    userEmail: row.user_email,
+  }));
+}
+
+/** Adds one view to today's aggregate row for a public path. No IP or user id is stored. */
+export async function recordPageView(path: string, now: Date = new Date()): Promise<void> {
+  requireDirectDatabase();
+  await ensureEngagementSchema();
+
+  const day = now.toISOString().slice(0, 10);
+  await getPool().query(
+    `insert into page_views (view_day, path, view_count)
+     values ($1::date, $2, 1)
+     on conflict (view_day, path) do update
+        set view_count = page_views.view_count + 1`,
+    [day, path],
+  );
+}
+
+export type AnalyticsSummary = {
+  readonly days: readonly { readonly day: string; readonly views: number }[];
+  readonly since: string;
+  readonly topPages: readonly { readonly path: string; readonly views: number }[];
+  readonly totalViews: number;
+};
+
+/** Aggregate page views for the last N UTC days, for the founder's admin page. */
+export async function getAnalyticsSummary(
+  days = 7,
+  now: Date = new Date(),
+): Promise<AnalyticsSummary> {
+  requireDirectDatabase();
+  await ensureEngagementSchema();
+
+  const dayCount = Math.min(Math.max(Math.trunc(days), 1), 90);
+  const sinceDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  sinceDate.setUTCDate(sinceDate.getUTCDate() - (dayCount - 1));
+  const since = sinceDate.toISOString().slice(0, 10);
+
+  const { rows } = await getPool().query<{ day: string; path: string; view_count: number }>(
+    `select view_day::text as day, path, view_count
+       from page_views
+      where view_day >= $1::date
+      order by view_day asc, path asc`,
+    [since],
+  );
+
+  const byDay = new Map<string, number>();
+  for (let index = 0; index < dayCount; index += 1) {
+    const date = new Date(sinceDate);
+    date.setUTCDate(sinceDate.getUTCDate() + index);
+    byDay.set(date.toISOString().slice(0, 10), 0);
+  }
+  const byPath = new Map<string, number>();
+  let totalViews = 0;
+  for (const row of rows) {
+    totalViews += row.view_count;
+    byDay.set(row.day, (byDay.get(row.day) ?? 0) + row.view_count);
+    byPath.set(row.path, (byPath.get(row.path) ?? 0) + row.view_count);
+  }
+
+  return {
+    days: [...byDay.entries()].map(([day, views]) => ({ day, views })),
+    since,
+    topPages: [...byPath.entries()]
+      .map(([path, views]) => ({ path, views }))
+      .sort((left, right) => right.views - left.views || left.path.localeCompare(right.path))
+      .slice(0, 10),
+    totalViews,
+  };
 }
 
 let chatAttachmentsReady: Promise<void> | undefined;
@@ -713,7 +932,11 @@ export async function saveBuildTiming(input: NewBuildTiming): Promise<string> {
 
 /** The newest finished builds, newest first. */
 export async function listBuildTimings(
-  options: { readonly limit?: number; readonly taskType?: "build" | "repo" } = {},
+  options: {
+    readonly limit?: number;
+    readonly taskType?: "build" | "repo";
+    readonly userEmail?: string;
+  } = {},
 ): Promise<BuildTimingRecord[]> {
   requireDirectDatabase();
   await ensureSchema();
@@ -735,9 +958,10 @@ export async function listBuildTimings(
             step_count, failed_steps, user_email, created_at
        from build_timings
       where ($1::text is null or task_type = $1)
+        and ($3::text is null or user_email = $3)
       order by created_at desc
       limit $2`,
-    [options.taskType ?? null, Math.min(Math.max(options.limit ?? 50, 1), 200)],
+    [options.taskType ?? null, Math.min(Math.max(options.limit ?? 50, 1), 200), options.userEmail ?? null],
   );
 
   return rows.map((row) => ({
@@ -756,7 +980,7 @@ export async function listBuildTimings(
 }
 
 export type NewConnectedRepo = {
-  readonly connectedBy: string | null;
+  readonly connectedBy: string;
   readonly defaultBranch: string | null;
   readonly description: string | null;
   readonly fullName: string;
@@ -793,7 +1017,7 @@ export async function saveConnectedRepo(input: NewConnectedRepo): Promise<Connec
     `insert into connected_repos (id, repo_id, owner, name, full_name, default_branch, description,
                                   language, html_url, private, pushed_at, connected_by)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-     on conflict (repo_id) do update
+     on conflict (connected_by, repo_id) do update
         set owner = excluded.owner,
             name = excluded.name,
             full_name = excluded.full_name,
@@ -826,7 +1050,7 @@ export async function saveConnectedRepo(input: NewConnectedRepo): Promise<Connec
   return toConnectedRepo(rows[0]!);
 }
 
-/** Every stored repo, newest connection first. */
+/** Every stored repo, newest connection first. Founder admin view only. */
 export async function listConnectedRepos(limit = 100): Promise<ConnectedRepo[]> {
   requireDirectDatabase();
   await ensureSchema();
@@ -855,6 +1079,151 @@ export async function listConnectedRepos(limit = 100): Promise<ConnectedRepo[]> 
   );
 
   return rows.map(toConnectedRepo);
+}
+
+/** This account's stored repos only, newest connection first. */
+export async function listConnectedReposForUser(
+  userEmail: string,
+  limit = 100,
+): Promise<ConnectedRepo[]> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const { rows } = await getPool().query<{
+    connected_at: Date;
+    connected_by: string | null;
+    default_branch: string | null;
+    description: string | null;
+    full_name: string;
+    html_url: string;
+    id: string;
+    language: string | null;
+    name: string;
+    owner: string;
+    private: boolean;
+    pushed_at: Date | null;
+    repo_id: string;
+  }>(
+    `select id, repo_id, owner, name, full_name, default_branch, description, language, html_url,
+            private, pushed_at, connected_by, connected_at
+       from connected_repos
+      where connected_by = $1
+      order by connected_at desc
+      limit $2`,
+    [userEmail, Math.min(Math.max(limit, 1), 200)],
+  );
+
+  return rows.map(toConnectedRepo);
+}
+
+export type UserTaskRecord = {
+  readonly createdAt: string;
+  readonly finishedAt: string | null;
+  readonly mode: "build" | "repo";
+  readonly prUrl: string | null;
+  readonly previewUrl: string | null;
+  readonly prompt: string;
+  readonly shareToken: string | null;
+  readonly status: string;
+  readonly summary: string | null;
+  readonly taskId: string;
+};
+
+/** This account's finished or running tasks, newest first, with receipt share links. */
+export async function listUserTasks(userEmail: string, limit = 50): Promise<UserTaskRecord[]> {
+  requireDirectDatabase();
+  await ensureSchema();
+
+  const { rows } = await getPool().query<{
+    created_at: Date;
+    finished_at: Date | null;
+    mode: "build" | "repo";
+    pr_url: string | null;
+    preview_url: string | null;
+    prompt: string;
+    share_token: string | null;
+    status: string;
+    summary: string | null;
+    task_id: string;
+  }>(
+    `select t.id as task_id, t.mode, t.prompt, t.status, t.summary, t.pr_url, t.preview_url,
+            t.created_at, t.finished_at, r.share_token
+       from tasks t
+       left join receipts r on r.task_id = t.id
+      where t.user_email = $1
+      order by t.created_at desc
+      limit $2`,
+    [userEmail, Math.min(Math.max(limit, 1), 200)],
+  );
+
+  return rows.map((row) => ({
+    createdAt: row.created_at.toISOString(),
+    finishedAt: row.finished_at?.toISOString() ?? null,
+    mode: row.mode,
+    prUrl: row.pr_url,
+    previewUrl: row.preview_url,
+    prompt: row.prompt,
+    shareToken: row.share_token,
+    status: row.status,
+    summary: row.summary,
+    taskId: row.task_id,
+  }));
+}
+
+export type UserAttachmentRecord = {
+  readonly createdAt: string;
+  readonly filename: string;
+  readonly id: string;
+  readonly messageId: string | null;
+  readonly mime: string;
+  readonly sizeBytes: number;
+};
+
+/** This account's uploaded files, newest first. */
+export async function listUserAttachments(
+  userEmail: string,
+  limit = 100,
+): Promise<UserAttachmentRecord[]> {
+  requireDirectDatabase();
+  await ensureChatAttachmentsSchema();
+
+  const { rows } = await getPool().query<{
+    created_at: Date;
+    filename: string;
+    id: string;
+    message_id: string | null;
+    mime: string;
+    size_bytes: number;
+  }>(
+    `select id, message_id, filename, mime, size_bytes, created_at
+       from chat_attachments
+      where user_email = $1
+      order by created_at desc, id desc
+      limit $2`,
+    [userEmail, Math.min(Math.max(limit, 1), 200)],
+  );
+
+  return rows.map((row) => ({
+    createdAt: row.created_at.toISOString(),
+    filename: row.filename,
+    id: row.id,
+    messageId: row.message_id,
+    mime: row.mime,
+    sizeBytes: row.size_bytes,
+  }));
+}
+
+/** The owner of a saved chat session, or null when the row does not exist. */
+export async function getChatSessionOwner(
+  sessionId: string,
+): Promise<{ readonly userEmail: string | null } | null> {
+  if (httpDatabase.prefersHttpDatabase()) return null;
+  const { rows } = await getPool().query<{ user_email: string | null }>(
+    "select user_email from chat_sessions where id = $1 limit 1",
+    [sessionId],
+  );
+  const row = rows[0];
+  return row === undefined ? null : { userEmail: row.user_email };
 }
 
 function toConnectedRepo(row: {
@@ -953,8 +1322,7 @@ export async function listChatSessions(
   }>(
     `select id, title, created_at
        from chat_sessions
-      where ($1::text is null and user_email is null)
-         or user_email = $1
+      where user_email is not distinct from $1::text
       order by created_at desc
       limit $2`,
     [userEmail, limit],

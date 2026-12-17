@@ -6,6 +6,25 @@ export type GoogleCredentials = {
   readonly clientSecret: string;
 };
 
+export type ResetPasswordMailer = (data: {
+  readonly token: string;
+  readonly url: string;
+  readonly user: { readonly email: string; readonly name: string };
+}) => Promise<void>;
+
+export type AuthRateLimitOptions = {
+  readonly customRules?: Record<string, { readonly max: number; readonly window: number }>;
+  readonly customStorage?: {
+    readonly consume: (
+      key: string,
+      rule: { readonly max: number; readonly window: number },
+    ) => Promise<{ readonly allowed: boolean; readonly retryAfter: number | null }>;
+  };
+  readonly enabled?: boolean;
+  readonly max?: number;
+  readonly window?: number;
+};
+
 export type AuthSettings = {
   /** Hosts the auth routes answer to. */
   readonly allowedHosts: readonly string[];
@@ -15,6 +34,10 @@ export type AuthSettings = {
   readonly google?: GoogleCredentials;
   readonly minPasswordLength: number;
   readonly protocol: "auto" | "https";
+  /** Durable rate-limit rules; omitted in unit tests so sign-in stays unlimited. */
+  readonly rateLimit?: AuthRateLimitOptions;
+  /** Present only when email sending is configured. */
+  readonly sendResetPassword?: ResetPasswordMailer;
   readonly secret: string;
   readonly sessionMaxAgeSeconds: number;
 };
@@ -44,6 +67,19 @@ export function createAuth(settings: AuthSettings) {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: settings.minPasswordLength,
+      ...(settings.sendResetPassword
+        ? {
+            sendResetPassword: settings.sendResetPassword,
+            resetPasswordTokenExpiresIn: 60 * 60,
+            revokeSessionsOnPasswordReset: true,
+          }
+        : {}),
+    },
+    ...(settings.rateLimit ? { rateLimit: { ...settings.rateLimit } } : {}),
+    advanced: {
+      ipAddress: {
+        ipAddressHeaders: ["x-forwarded-for", "x-real-ip"],
+      },
     },
     socialProviders: settings.google ? { google: settings.google } : {},
   });

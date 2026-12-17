@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "What Toby the Coder collects, why, and how to have it removed.",
 };
 
-const UPDATED = "December 9, 2026";
+const UPDATED = "December 17, 2026";
 
 export default function PrivacyPage() {
   return (
@@ -51,6 +51,27 @@ export default function PrivacyPage() {
               signed in for up to 30 days. It is required for sign-in to work.
             </li>
             <li>
+              <span className="text-white">Your tasks, receipts and uploaded files.</span> Each task
+              records its prompt, status, summary, links to a preview or pull request, and a proof
+              receipt. Uploaded files are stored so you can view and download them later. They are tied
+              to your account.
+            </li>
+            <li>
+              <span className="text-white">Contact messages.</span> If you use the contact form, your
+              name, email address, optional subject and message are stored for the founder to read and
+              reply to. If you are signed in, the message is linked to your account email.
+            </li>
+            <li>
+              <span className="text-white">Aggregate page views.</span> Public page loads increment a
+              counter made of the page path, the UTC date and a count. No IP address, cookie, account
+              id or fingerprint is written to that table.
+            </li>
+            <li>
+              <span className="text-white">Rate-limit counters.</span> To stop spam and password-guessing,
+              the server stores short-lived counters keyed by a one-way HMAC hash of an IP address or
+              email address. The raw address is never stored in that table.
+            </li>
+            <li>
               <span className="text-white">Technical logs.</span> Server errors are logged with the
               route, the error message and a reference digest so failures can be traced. Message
               contents are not written to those logs.
@@ -61,29 +82,36 @@ export default function PrivacyPage() {
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">What we do with it</h2>
           <p>
-            We use this data to run the agent, keep you signed in, show your recent chats, and fix
-            failures. That is the whole list. We do not sell your data, we do not build advertising
-            profiles, and the site carries no third-party analytics or tracking scripts.
+            We use this data to run the agent, keep you signed in, show your recent chats and
+            projects, enforce usage limits and rate limits, answer contact messages, count aggregate
+            page views, and fix failures. That is the whole list. We do not sell your data, we do not
+            build advertising profiles, and the site carries no third-party analytics or tracking
+            scripts.
           </p>
         </section>
 
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Who else sees it</h2>
           <p>
-            The service runs on Vercel, which hosts the site. Google handles the sign-in only when
-            you choose "Continue with Google". Your
-            messages are sent to the AI model providers that run the agent in order to generate a reply.
-            Each of those providers processes data under its own terms. We do not share your data with
-            anyone else unless the law requires it.
+            The service runs on Vercel, which hosts the site and provides the isolated code
+            sandboxes. A database provider stores accounts, chats, tasks, files and the contact inbox.
+            Google handles the sign-in only when you choose "Continue with Google". Resend delivers
+            password reset and contact notification emails when email is enabled on the deployment.
+            GitHub is used when you connect it or use repo mode. Your messages are sent to the AI
+            model providers that run the agent in order to generate a reply. Each of those providers
+            processes data under its own terms. We do not share your data with anyone else unless the
+            law requires it.
           </p>
         </section>
 
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">How long we keep it</h2>
           <p>
-            Session cookies expire after 30 days or when you sign out. Saved chat history stays until
-            you ask for it to be removed. Server error logs are kept only as long as needed to diagnose
-            the failure.
+            Session cookies expire after 30 days or when you sign out. Saved chats, tasks, receipts
+            and uploaded files stay until you ask for them to be removed. Contact messages stay until
+            they are handled or you ask for removal. Reset tokens expire after 1 hour and are deleted
+            when used. Rate-limit counters expire after their short window; expired rows may remain
+            until cleared. Server error logs are kept only as long as needed to diagnose the failure.
           </p>
         </section>
 
@@ -98,16 +126,20 @@ export default function PrivacyPage() {
             >
               {CONTACT_EMAIL}
             </a>{" "}
-            from the address you signed in with, and we will remove it.
+            from the address you signed in with, and we will remove it. You can also ask for a copy of
+            the data tied to your account.
           </p>
         </section>
 
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Security and children</h2>
           <p>
-            Traffic is served over HTTPS and the session cookie is signed and HTTP-only. No system is
-            perfect, so do not send secrets you would not want processed by a third-party model. The
-            service is not directed at anyone under 16 and we do not knowingly collect their data.
+            Traffic is served over HTTPS and the session cookie is signed and HTTP-only. Each code
+            sandbox has a time, CPU and memory limit and an allow-listed network; server secrets and
+            other accounts' data are not placed inside it. No system is perfect, so do not send
+            secrets you would not want processed by a third-party model, and do not put secrets in
+            code you ask Toby to run. The service is not directed at anyone under 16 and we do not
+            knowingly collect their data.
           </p>
         </section>
 

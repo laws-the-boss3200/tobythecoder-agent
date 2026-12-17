@@ -6,7 +6,7 @@ import { ElectrifiedBackground } from "@/app/_components/electrified-background"
 import { SiteFooter, SiteHeader } from "@/app/_components/site-chrome";
 import { StorageConnect } from "@/app/_components/storage-connect";
 import { auth } from "@/lib/auth";
-import { isDatabaseEnabled, listConnectedRepos } from "@/lib/db";
+import { isDatabaseEnabled, listConnectedReposForUser } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +23,11 @@ export default async function StoragePage() {
   if (!session) redirect("/login");
 
   const databaseReady = isDatabaseEnabled();
-  let repos: Awaited<ReturnType<typeof listConnectedRepos>> = [];
+  let repos: Awaited<ReturnType<typeof listConnectedReposForUser>> = [];
   let loadError: string | undefined;
   if (databaseReady) {
     try {
-      repos = await listConnectedRepos(100);
+      repos = await listConnectedReposForUser(session.user.email, 100);
     } catch (error) {
       loadError = (error as Error).message;
     }
@@ -62,7 +62,7 @@ export default async function StoragePage() {
           )}
 
           <section className="mt-12">
-            <h2 className="text-2xl font-semibold tracking-tight text-white">Stored repos</h2>
+            <h2 className="text-2xl font-semibold tracking-tight text-white">Your stored repos</h2>
             {loadError ? (
               <p className="mt-3 text-sm text-white" role="alert">
                 The store did not answer: {loadError}

@@ -125,7 +125,16 @@ export function AuthForm({ googleEnabled, mode }: { googleEnabled: boolean; mode
             <p className="text-xs text-white/80" id="password-hint">
               At least {MIN_PASSWORD_LENGTH} characters.
             </p>
-          ) : null}
+          ) : (
+            <p className="mt-1 text-right text-xs">
+              <Link
+                className="text-white underline underline-offset-4 hover:text-[color:var(--brand-gold)] focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
+                href="/forgot-password"
+              >
+                Forgot password?
+              </Link>
+            </p>
+          )}
         </div>
         <Button className="w-full text-sm" disabled={busy} type="submit">
           {pending === "email"

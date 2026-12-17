@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveCaller } from "@/lib/api-auth";
-import { isDatabaseEnabled, listConnectedRepos, saveConnectedRepo } from "@/lib/db";
+import { isDatabaseEnabled, listConnectedReposForUser, saveConnectedRepo } from "@/lib/db";
 import { fetchRepo, parseRepoInput } from "@/lib/github-repo";
 import { logger } from "@/lib/logger";
 
@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 
 const connectInput = z.object({ repo: z.string().trim().min(3).max(300) }).strict();
 
-/** Every repo stored in the storage centre. */
+/** This account's repos stored in the storage centre. */
 export async function GET(request: Request) {
   const caller = await resolveCaller(request);
   if (!caller) return NextResponse.json({ error: "Sign in to read the storage centre." }, { status: 401 });
@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    return NextResponse.json({ repos: await listConnectedRepos(100) });
+    return NextResponse.json({ repos: await listConnectedReposForUser(caller.email, 100) });
   } catch (error) {
     logger.error("Unable to read connected repos", { error: (error as Error | undefined)?.message });
     return NextResponse.json({ error: "Unable to read connected repos." }, { status: 503 });

@@ -54,6 +54,8 @@ const fakeEnv = (mockOrigin: string, allowedHost: string): NodeJS.ProcessEnv => 
     SUPABASE_RPC_TOKEN: "route-gating-test-rpc-token",
   };
   delete env.DATABASE_URL;
+  delete env.RESEND_API_KEY;
+  delete env.EMAIL_FROM;
   return env;
 };
 
@@ -183,4 +185,63 @@ test("signed-out session request redirects to /login", async () => {
   assert.equal(response.status, 307);
   assert.ok(location, "the session route must send a Location header");
   assert.equal(new URL(location, baseUrl).pathname, "/login");
+});
+
+const publicPages: Array<{ readonly href: string; readonly marker: RegExp }> = [
+  { href: "/", marker: /Questions, answered/ },
+  { href: "/how-it-works", marker: /The loop is the product/ },
+  { href: "/repo-mode", marker: /Work where your code already lives/ },
+  { href: "/pricing", marker: /Plans when billing opens/ },
+  { href: "/contact", marker: /Talk to a person/ },
+  { href: "/forgot-password", marker: /Password reset email is not set up/ },
+  { href: "/reset-password", marker: /Request a new reset link/ },
+  { href: "/privacy", marker: /Aggregate page views/ },
+  { href: "/terms", marker: /Free beta and limits/ },
+  { href: "/signup", marker: /Create account/ },
+];
+
+for (const { href, marker } of publicPages) {
+  test(`public page ${href} renders for a signed-out visitor`, async () => {
+    const response = await fetch(`${baseUrl}${href}`, { redirect: "manual" });
+    const html = await response.text();
+    assert.equal(response.status, 200, `${href} must answer 200`);
+    assert.equal(response.headers.get("location"), null, `${href} must not redirect`);
+    assert.match(html, marker, `${href} must render its content`);
+  });
+}
+
+test("signed-out workspace and projects redirect to /login", async () => {
+  for (const href of ["/projects", "/s"]) {
+    const response = await fetch(`${baseUrl}${href}`, { redirect: "manual" });
+    const location = response.headers.get("location");
+    assert.equal(response.status, 307, `${href} status`);
+    assert.ok(location, `${href} Location`);
+    assert.equal(new URL(location, baseUrl).pathname, "/login");
+  }
+});
+
+test("signed-out admin overview is forbidden and bad analytics input is refused", async () => {
+  const overview = await fetch(`${baseUrl}/api/admin/overview`);
+  assert.equal(overview.status, 403);
+
+  const badPath = await fetch(`${baseUrl}/api/analytics`, {
+    body: JSON.stringify({ path: "/admin" }),
+    headers: { "content-type": "application/json" },
+    method: "POST",
+  });
+  assert.equal(badPath.status, 400);
+  const body = (await badPath.json()) as { error?: string };
+  assert.match(body.error ?? "", /Unknown page/);
+});
+
+test("share image and sitemap advertise the new pages", async () => {
+  const sitemap = await fetch(`${baseUrl}/sitemap.xml`);
+  assert.equal(sitemap.status, 200);
+  const xml = await sitemap.text();
+  for (const pathname of ["/how-it-works", "/repo-mode", "/pricing", "/contact", "/forgot-password"]) {
+    assert.ok(xml.includes(`https://www.tobythecoder.space${pathname}<`), `sitemap has ${pathname}`);
+  }
+  const share = await fetch(`${baseUrl}/opengraph-image`);
+  assert.equal(share.status, 200);
+  assert.match(share.headers.get("content-type") ?? "", /image\/png/);
 });

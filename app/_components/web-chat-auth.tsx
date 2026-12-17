@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOutIcon, PlugIcon } from "lucide-react";
+import { FolderOpenIcon, LogOutIcon, MailIcon, PlugIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -79,9 +79,21 @@ export function AccountControl({
           </div>
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild className="cursor-pointer justify-between">
+            <Link href="/projects">
+              Projects
+              <FolderOpenIcon aria-hidden="true" />
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="cursor-pointer justify-between">
             <Link href="/settings/connections">
               Connections
               <PlugIcon aria-hidden="true" />
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="cursor-pointer justify-between">
+            <Link href="/contact">
+              Contact
+              <MailIcon aria-hidden="true" />
             </Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />

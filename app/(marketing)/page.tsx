@@ -1,100 +1,21 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
+  EDGE_ITEMS,
+  FAQ_ITEMS,
+  FREE_BETA_FLAG,
+  LOOP_STEPS,
+  REPO_MODE_STEPS,
+} from "@/lib/marketing";
+import {
   PRICING_NOTE,
   PRICING_PLANS,
   formatMonthlyPrice,
   formatYearlyPrice,
 } from "@/lib/pricing";
 
-const LOOP = [
-  {
-    number: "01",
-    title: "Understand",
-    body: "Toby restates the request in one or two sentences. If it is unclear it asks up to three questions, then moves.",
-  },
-  {
-    number: "02",
-    title: "Plan",
-    body: "A numbered plan with a one-line success check for every step, on screen while the work runs.",
-  },
-  {
-    number: "03",
-    title: "Build",
-    body: "Code is written in small steps and saved as it goes. Files that do not need to change are left alone.",
-  },
-  {
-    number: "04",
-    title: "Run",
-    body: "The project is installed, built and started in an isolated sandbox, never on your machine.",
-  },
-  {
-    number: "05",
-    title: "Test",
-    body: "The project's own tests run, new tests cover what was added, and the app gets used the way a real user would.",
-  },
-  {
-    number: "06",
-    title: "Fix",
-    body: "A failure is read, the cause is fixed, the check reruns. Eight loops max, then Toby stops and says exactly what is stuck.",
-  },
-  {
-    number: "07",
-    title: "Deliver",
-    body: "New builds hand back a preview and the file tree. Repo work hands back a pull request and a summary of what changed.",
-  },
-] as const;
-
-const EDGE = [
-  {
-    status: "Rule",
-    title: "Toby Never Ships Broken",
-    body: "No success message unless the tests passed in that run. Anything stuck is reported as stuck, with what Toby tried and what it recommends.",
-  },
-  {
-    status: "Live",
-    title: "Live Build Theater",
-    body: "The workspace streams the plan, the files, the test runs and the errors as they happen, with one calm line on what Toby is doing and why.",
-  },
-  {
-    status: "Live",
-    title: "The Big Boss Voice",
-    body: "Short sentences, zero corporate fluff. If a request is a bad idea, Toby says so and offers the better move before writing a line.",
-  },
-  {
-    status: "Next",
-    title: "Proof Receipts",
-    body: "A plain-English page for every finished task: what changed, every test that ran, the pass and fail counts, screenshots, and a shareable link.",
-  },
-  {
-    status: "Next",
-    title: "Toby Remembers Your Project",
-    body: "Per-repo memory of the stack, the conventions, past decisions and the things you said never to touch, read before every task.",
-  },
-] as const;
-
-const REPO_MODE = [
-  {
-    number: "01",
-    title: "Bring the repo",
-    body: "Mention @tobythecoder in an issue or a pull request comment on a repo you own or contribute to.",
-  },
-  {
-    number: "02",
-    title: "Toby maps it",
-    body: "Language, framework, install, run and test commands, and the exact code that matters. No guessing.",
-  },
-  {
-    number: "03",
-    title: "The change lands",
-    body: "Work happens on a new branch, and the project's tests run before and after the change.",
-  },
-  {
-    number: "04",
-    title: "You get the pull request",
-    body: "A PR that says what changed, what was tested, and what could not be verified. Main is never pushed.",
-  },
-] as const;
+const cardClass =
+  "flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm";
 
 export default function LandingPage() {
   return (
@@ -114,7 +35,7 @@ export default function LandingPage() {
           and fixes what fails before it calls the job done. A brand-new app or an existing repo — same
           loop either way.
         </p>
-        <div className="mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
+        <div className="mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Button asChild className="w-full sm:w-auto" size="lg">
             <Link href="/chat">Build something new</Link>
           </Button>
@@ -124,11 +45,18 @@ export default function LandingPage() {
             size="lg"
             variant="outline"
           >
-            <Link href="#repo-mode">Fix my repo</Link>
+            <Link href="/repo-mode">Fix my repo</Link>
           </Button>
+          <Link
+            className="rounded-full px-3 py-3 text-center text-sm text-white underline decoration-white/40 underline-offset-4 transition hover:decoration-[color:var(--brand-gold)] focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
+            href="/signup"
+          >
+            Create a free account
+          </Link>
         </div>
-        <p className="mt-4 text-sm text-white">
-          Build something new opens the workspace. Repo fixes run in GitHub, next to your code.
+        <p className="mt-4 max-w-2xl text-sm leading-6 text-white">
+          {FREE_BETA_FLAG} Build something new opens the workspace; repo fixes happen on GitHub next to
+          your code.
         </p>
       </section>
 
@@ -137,24 +65,29 @@ export default function LandingPage() {
         className="mx-auto w-full max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24"
         id="how-it-works"
       >
-        <h2
-          className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
-          id="how-it-works-title"
-        >
-          The loop
-        </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
-          Every task runs the same seven steps. Nothing gets called done until the tests pass.
-        </p>
-        <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {LOOP.map((step) => (
-            <li
-              className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
-              key={step.number}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2
+              className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+              id="how-it-works-title"
             >
-              <span className="font-mono text-xs tracking-[0.3em] text-white">
-                {step.number}
-              </span>
+              The loop
+            </h2>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
+              Every task runs the same seven steps. Nothing gets called done until the tests pass.
+            </p>
+          </div>
+          <Link
+            className="text-sm text-white underline decoration-white/40 underline-offset-4 transition hover:decoration-[color:var(--brand-gold)] focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
+            href="/how-it-works"
+          >
+            Read how it works
+          </Link>
+        </div>
+        <ol className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {LOOP_STEPS.map((step) => (
+            <li className={cardClass} key={step.number}>
+              <span className="font-mono text-xs tracking-[0.3em] text-white">{step.number}</span>
               <h3 className="text-lg font-medium text-white">{step.title}</h3>
               <p className="text-sm leading-6 text-white">{step.body}</p>
             </li>
@@ -174,11 +107,8 @@ export default function LandingPage() {
           Five things that make Toby worth handing a real job. Each card says where it stands today.
         </p>
         <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {EDGE.map((item) => (
-            <li
-              className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
-              key={item.title}
-            >
+          {EDGE_ITEMS.map((item) => (
+            <li className={cardClass} key={item.title}>
               <span className="w-fit rounded-full border border-[color:var(--brand-gold)]/40 bg-[color:var(--brand-gold)]/10 px-3 py-1 text-[10px] font-medium tracking-[0.25em] text-white uppercase">
                 {item.status}
               </span>
@@ -194,24 +124,29 @@ export default function LandingPage() {
         className="mx-auto w-full max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24"
         id="repo-mode"
       >
-        <h2
-          className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
-          id="repo-mode-title"
-        >
-          Repo mode
-        </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
-          Toby works where your code already lives. No export, no pasting files into a chat box.
-        </p>
-        <ol className="mt-8 grid max-w-4xl gap-4 sm:grid-cols-2">
-          {REPO_MODE.map((step) => (
-            <li
-              className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm"
-              key={step.number}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2
+              className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+              id="repo-mode-title"
             >
-              <span className="font-mono text-xs tracking-[0.3em] text-white">
-                {step.number}
-              </span>
+              Repo mode
+            </h2>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
+              Toby works where your code already lives. No export, no pasting files into a chat box.
+            </p>
+          </div>
+          <Link
+            className="text-sm text-white underline decoration-white/40 underline-offset-4 transition hover:decoration-[color:var(--brand-gold)] focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
+            href="/repo-mode"
+          >
+            Read the repo mode guide
+          </Link>
+        </div>
+        <ol className="mt-8 grid max-w-4xl gap-4 sm:grid-cols-2">
+          {REPO_MODE_STEPS.map((step) => (
+            <li className={cardClass} key={step.number}>
+              <span className="font-mono text-xs tracking-[0.3em] text-white">{step.number}</span>
               <h3 className="text-lg font-medium text-white">{step.title}</h3>
               <p className="text-sm leading-6 text-white">{step.body}</p>
             </li>
@@ -219,30 +154,39 @@ export default function LandingPage() {
         </ol>
         <p className="mt-6 max-w-2xl text-sm leading-6 text-white">
           Repo work needs owner, member or collaborator access to the repository. Anything else, Toby
-          stops and says so instead of asking for a token.
+          stops and says so instead of asking for a token. New branches and pull requests only — main is
+          never pushed.
         </p>
       </section>
 
       <section
         aria-labelledby="pricing-title"
-        className="mx-auto w-full max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28"
+        className="mx-auto w-full max-w-6xl px-5 pb-16 sm:px-8 sm:pb-24"
         id="pricing"
       >
-        <h2
-          className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
-          id="pricing-title"
-        >
-          Pricing
-        </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
-          {PRICING_NOTE}
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2
+              className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+              id="pricing-title"
+            >
+              Pricing
+            </h2>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">{PRICING_NOTE}</p>
+          </div>
+          <Link
+            className="text-sm text-white underline decoration-white/40 underline-offset-4 transition hover:decoration-[color:var(--brand-gold)] focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
+            href="/pricing"
+          >
+            Compare plans
+          </Link>
+        </div>
         <ul className="mt-8 grid gap-4 sm:grid-cols-3">
           {PRICING_PLANS.map((plan) => (
             <li
               className={`flex flex-col rounded-2xl border p-6 backdrop-blur-sm ${
                 plan.featured
-                  ? "ring-1 ring-[color:var(--brand-purple)]/60 bg-[color:var(--brand-purple)]/[0.14] shadow-[0_0_70px_-30px_rgba(106,63,160,0.9)]"
+                  ? "bg-[color:var(--brand-purple)]/[0.14] shadow-[0_0_70px_-30px_rgba(106,63,160,0.9)] ring-1 ring-[color:var(--brand-purple)]/60"
                   : "border-white/10 bg-white/[0.04]"
               }`}
               key={plan.name}
@@ -264,6 +208,77 @@ export default function LandingPage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section
+        aria-labelledby="faq-title"
+        className="mx-auto w-full max-w-4xl px-5 pb-16 sm:px-8 sm:pb-24"
+        id="faq"
+      >
+        <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="faq-title">
+          Questions, answered
+        </h2>
+        <p className="mt-3 text-sm leading-6 text-white sm:text-base">
+          Straight answers about what Toby does, what it costs and what it will not do.
+        </p>
+        <div className="mt-8 flex flex-col gap-3">
+          {FAQ_ITEMS.map((item) => (
+            <details
+              className="group rounded-2xl border border-white/10 bg-white/[0.04] p-5 open:bg-white/[0.06]"
+              key={item.question}
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-lg text-base font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[color:var(--brand-gold)]">
+                <span>{item.question}</span>
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 font-mono text-lg text-white transition group-open:rotate-45"
+                >
+                  +
+                </span>
+              </summary>
+              <p className="mt-3 text-sm leading-6 text-white">{item.answer}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="final-cta-title"
+        className="mx-auto w-full max-w-6xl px-5 pb-20 sm:px-8 sm:pb-28"
+      >
+        <div className="rounded-3xl border border-[color:var(--brand-gold)]/30 bg-[linear-gradient(135deg,rgba(106,63,160,0.35),rgba(18,10,29,0.9))] p-7 sm:p-10">
+          <h2
+            className="text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+            id="final-cta-title"
+          >
+            Describe it. Toby builds it, runs it and tests it.
+          </h2>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
+            Start with a sentence in the workspace, or point Toby at a GitHub issue when your code lives
+            in a repo. Free beta accounts get 10 messages a day.
+          </p>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            <Button asChild className="w-full sm:w-auto" size="lg">
+              <Link href="/signup">Create a free account</Link>
+            </Button>
+            <Button
+              asChild
+              className="w-full border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white sm:w-auto"
+              size="lg"
+              variant="outline"
+            >
+              <Link href="/chat">Open the workspace</Link>
+            </Button>
+            <Button
+              asChild
+              className="w-full border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white sm:w-auto"
+              size="lg"
+              variant="outline"
+            >
+              <Link href="/contact">Ask a question</Link>
+            </Button>
+          </div>
+        </div>
       </section>
     </main>
   );

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "The terms that apply when you use Toby the Coder.",
 };
 
-const UPDATED = "December 9, 2026";
+const UPDATED = "December 17, 2026";
 
 export default function TermsPage() {
   return (
@@ -42,6 +42,26 @@ export default function TermsPage() {
         </section>
 
         <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium text-white">Free beta and limits</h2>
+          <p>
+            Toby is in free beta. Free accounts get a daily message limit, currently 10 messages per
+            day counted in UTC. Paid plans shown on the pricing page are not on sale yet, no card is
+            collected, and no plan is charged today. Sandboxes also have time, CPU, memory, network and
+            spend limits. We may change limits to keep the service usable for everyone.
+          </p>
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium text-white">Repo mode and pull requests</h2>
+          <p>
+            Repo mode works on a new branch and opens a pull request. It is designed never to push to
+            main or another protected branch, never to force-push, and never to merge a pull request.
+            You remain responsible for reviewing every change, checking the test results, and deciding
+            whether to merge. Only ask Toby to work on repositories you are allowed to change.
+          </p>
+        </section>
+
+        <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium text-white">Your account</h2>
           <p>
             Your email address and password keep your account secure. Keep the password private,
@@ -62,7 +82,11 @@ export default function TermsPage() {
               not yours;
             </li>
             <li>
-              scrape the site or resell the service as your own without written permission.
+              scrape the site or resell the service as your own without written permission;
+            </li>
+            <li>
+              use the sandboxes to mine cryptocurrency, send spam, attack other systems, or reach
+              networks outside the allow-list.
             </li>
           </ul>
           <p>

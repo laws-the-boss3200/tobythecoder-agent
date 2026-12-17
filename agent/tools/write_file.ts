@@ -1,4 +1,3 @@
-import { disableTool } from "eve/tools";
-
-// Edits go through `code__apply_patch`, which writes small reviewable hunks.
-export default disableTool();
+// The code extension tells the model to use write_file for new files and full
+// rewrites. Re-exporting the built-in keeps that tool enabled.
+export { default } from "eve/tools/write_file";

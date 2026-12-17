@@ -94,10 +94,14 @@ export async function uploadChatAttachments(
   }
 }
 
-/** Returns the bytes to their owner only, as a file the browser can show inline. */
+/**
+ * Returns the bytes to their owner only. By default the file opens inline;
+ * `{ download: true }` sends it as an attachment so a browser saves it.
+ */
 export async function readChatAttachment(
   id: string,
   email: string | undefined,
+  options: { readonly download?: boolean } = {},
 ): Promise<Response> {
   if (!email) return json(401, { error: "Sign in to open this file." });
   if (!isDatabaseEnabled()) return json(503, { error: "File storage is not configured." });
@@ -110,10 +114,11 @@ export async function readChatAttachment(
     // The quoted name must be plain ASCII; the real name travels in filename*.
     const asciiName =
       file.filename.replace(/[^\u0020-\u007e]/g, "_").replace(/["\\]/g, "_") || "attachment";
+    const disposition = options.download ? "attachment" : "inline";
     return new Response(new Uint8Array(file.data), {
       headers: {
         "cache-control": "private, max-age=60",
-        "content-disposition": `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
+        "content-disposition": `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
         "content-length": String(file.data.length),
         "content-type": file.mime,
         "x-content-type-options": "nosniff",
