@@ -22,9 +22,10 @@ import { CHEAP_MODEL, applyCallLimits, maxOutputTokensForModel, type ModelCallOp
  *    call never leaves without a maxOutputTokens value, and its prompt is
  *    trimmed to the history budget.
  *
- * Those loop-step calls run on Requesty when REQUESTY_API_KEY is set: the router
- * is the main provider and the gateway is the backup behind it, so one failed
- * router call does not end the turn (agent/lib/requesty.ts).
+ * Work-step calls run on Requesty when REQUESTY_API_KEY is set: the router is
+ * the main provider and the gateway is the backup behind it, so one failed
+ * router call does not end the turn (agent/lib/requesty.ts). The cheap model
+ * (chat fallback, understand, run) always goes straight to the AI Gateway.
  */
 
 /** The part of an AI SDK provider this module needs. */
@@ -78,6 +79,10 @@ export function guardedProvider<T extends ProviderLike>(base: T) {
         // same call is retried on the gateway chat model, with the same limits.
         return groqChatModel({ fallback: () => gatewayModel(base, CHEAP_MODEL) as never }) as never;
       }
+
+      // The cheap model goes straight to the gateway: when the router mis-routed
+      // this id it answered a different task, so this step never uses the router.
+      if (id === CHEAP_MODEL) return gatewayModel(base, id);
 
       return requestyIsConfigured() ? (routedModel(base, id) as never) : gatewayModel(base, id);
     },
