@@ -304,16 +304,18 @@ export async function gatewayUsableModels(
 
   if (catalogCache !== null && now < catalogCache.expiresAt) return catalogCache.ids;
 
+  // The gateway model catalog is public, so selection works on Vercel Functions
+  // too, where the OIDC token lives in the request context and not in an env var.
   const credential = process.env.AI_GATEWAY_API_KEY?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim();
-  if (!credential) {
-    noteCatalogOutage("no gateway credential, so the model catalog cannot be read");
-    return null;
-  }
 
   try {
     const call = options.fetch ?? fetch;
     const response = await withTimeout(
-      (signal) => call(CATALOG_URL, { headers: { authorization: `Bearer ${credential}` }, signal }),
+      (signal) =>
+        call(CATALOG_URL, {
+          headers: credential ? { authorization: `Bearer ${credential}` } : {},
+          signal,
+        }),
       options.timeoutMs ?? CATALOG_TIMEOUT_MS,
     );
     if (!response.ok) {

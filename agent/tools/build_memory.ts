@@ -16,6 +16,7 @@ const RULE =
 export default defineTool({
   description:
     "Read Toby's saved build timings from the database before you estimate a build, and use the median actual time for the same task type. " +
+    "Call it once per turn, before the plan, then move on to building. " +
     "Returns the estimate, how many finished builds it is based on, the newest rows, and the standing rule. " +
     "Never invent an estimate when the record is empty.",
   inputSchema: z.object({

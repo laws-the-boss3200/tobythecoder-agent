@@ -80,10 +80,12 @@ export function countTests(output: string): { readonly failed: number; readonly 
     if (/^(test files|test suites|snapshots)\b/i.test(line)) continue;
     passed +=
       countMatches(line, /(\d+)\s+(?:tests?\s+)?passed\b/gi) +
-      countMatches(line, /(\d+)\s+(?:tests?\s+)?passing\b/gi);
+      countMatches(line, /(\d+)\s+(?:tests?\s+)?passing\b/gi) +
+      countMatches(line, /^(?:#|ℹ)\s*pass\s+(\d+)\b/gi);
     failed +=
       countMatches(line, /(\d+)\s+(?:tests?\s+)?(?:failed|failing)\b/gi) +
-      countMatches(line, /(\d+)\s+(?:tests?\s+)?errors?\b/gi);
+      countMatches(line, /(\d+)\s+(?:tests?\s+)?errors?\b/gi) +
+      countMatches(line, /^(?:#|ℹ)\s*fail\s+(\d+)\b/gi);
   }
   return { failed, passed };
 }

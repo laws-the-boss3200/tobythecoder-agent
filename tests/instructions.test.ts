@@ -14,6 +14,7 @@ const BEHAVIOR = "10-behavior-style-and-characteristics.md";
 const BOSS = "20-boss-profile.md";
 const CORE = "30-toby-core-instructions.md";
 const TIMING = "40-build-timing.md";
+const EXECUTION = "50-execution-rules.md";
 
 // sha256 of agent/instructions.md at the commit before the two sections were added.
 // Pinned so no later edit can quietly trim or weaken what Toby already had.
@@ -28,7 +29,7 @@ test("loads the two new sections above Toby's task instructions, in order", asyn
     .filter((name) => name.endsWith(".md"))
     .sort((a, b) => a.localeCompare(b));
 
-  assert.deepEqual(files, [BEHAVIOR, BOSS, CORE, TIMING]);
+  assert.deepEqual(files, [BEHAVIOR, BOSS, CORE, TIMING, EXECUTION]);
 });
 
 test("teaches the build timer to use measured records only", async () => {
@@ -41,6 +42,19 @@ test("teaches the build timer to use measured records only", async () => {
     "Inconsistent work and failed builds are not allowed.",
   ]) {
     assert.ok(timing.includes(line), `missing timing rule: ${line}`);
+  }
+});
+
+test("keeps a build moving from loop_step to real files and tests", async () => {
+  const execution = await readSection(EXECUTION);
+
+  for (const line of [
+    "`loop_step` only picks the model for a step. It is not the work.",
+    "Never end the turn after understand or plan",
+    "Call `build_memory` at most once per turn",
+    "Never push to main and never force-push.",
+  ]) {
+    assert.ok(execution.includes(line), `missing execution rule: ${line}`);
   }
 });
 
