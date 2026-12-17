@@ -9,7 +9,7 @@ import {
   noteGroqKeyMissing,
 } from "./lib/groq-chat.ts";
 import { installGuardedGateway } from "./lib/guarded-gateway.ts";
-import { LOOP_STEP_TOOL, stepFromCall } from "./lib/loop-step.ts";
+import { LOOP_STEP_TOOL, isRefusedLoopStep, stepFromCall } from "./lib/loop-step.ts";
 import { gatewayUsableModels, safeModelForStep } from "./lib/model-router.ts";
 import { CHEAP_MODEL, cheapModelFor, cheapModelIsVerified } from "./lib/spend-limits.ts";
 
@@ -40,7 +40,7 @@ export default defineAgent({
     installGuardedGateway();
 
     const declared = calls(ctx.view, { name: LOOP_STEP_TOOL, turnId: ctx.turn?.id })
-      .filter((call) => call.state === "completed")
+      .filter((call) => call.state === "completed" && !isRefusedLoopStep(call))
       .at(-1);
 
     if (declared === undefined) {

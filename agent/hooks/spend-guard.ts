@@ -1,7 +1,7 @@
 import { calls } from "eve/events";
 import { defineHook } from "eve/hooks";
 
-import { LOOP_STEP_TOOL } from "../lib/loop-step.ts";
+import { LOOP_STEP_TOOL, isRefusedLoopStep } from "../lib/loop-step.ts";
 import { beginGroqTurn } from "../lib/groq-chat.ts";
 import {
   TURN_MAX_MODEL_CALLS,
@@ -34,7 +34,7 @@ export default defineHook({
       if (turnId === undefined) return;
 
       const declared = calls(ctx.view, { name: LOOP_STEP_TOOL, turnId }).filter(
-        (call) => call.state === "completed",
+        (call) => call.state === "completed" && !isRefusedLoopStep(call),
       );
       if (declared.length > TURN_MAX_LOOP_STEPS) {
         ctx.cancel(turnLimitMessage("steps"));

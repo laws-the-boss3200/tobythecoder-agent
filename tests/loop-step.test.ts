@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { LOOP_STEPS } from "../agent/lib/model-router.ts";
-import { FIRST_STEP, LOOP_STEP_TOOL, stepFromCall } from "../agent/lib/loop-step.ts";
+import {
+  FIRST_STEP,
+  LOOP_STEP_TOOL,
+  checkLoopStep,
+  isRefusedLoopStep,
+  loopGateFromMessages,
+  stepFromCall,
+} from "../agent/lib/loop-step.ts";
 
 test("names the tool the model selector reads", () => {
   assert.equal(LOOP_STEP_TOOL, "loop_step");
@@ -32,4 +39,77 @@ test("output that is not a loop step leaves the turn on the first step", () => {
   assert.equal(stepFromCall({ state: "completed", output: {} }), FIRST_STEP);
   assert.equal(stepFromCall({ state: "completed", output: { step: "ship" } }), FIRST_STEP);
   assert.equal(stepFromCall({ state: "completed", output: { step: 3 } }), FIRST_STEP);
+});
+
+test("a refused declaration changes nothing and is not counted as a step", () => {
+  const refused = { step: "run", refused: true };
+  assert.equal(stepFromCall({ state: "completed", output: refused }), FIRST_STEP);
+  assert.equal(isRefusedLoopStep({ output: refused }), true);
+  assert.equal(isRefusedLoopStep({ output: { step: "build" } }), false);
+});
+
+function stepCall(id: string, step: string) {
+  return {
+    role: "assistant",
+    content: [{ type: "tool-call", toolCallId: id, toolName: LOOP_STEP_TOOL, input: { step } }],
+  };
+}
+
+function stepResult(id: string, output: unknown) {
+  return {
+    role: "tool",
+    content: [{ type: "tool-result", toolCallId: id, toolName: LOOP_STEP_TOOL, output: { type: "json", value: output } }],
+  };
+}
+
+function workCall(id: string, toolName: string) {
+  return {
+    role: "assistant",
+    content: [{ type: "tool-call", toolCallId: id, toolName, input: {} }],
+  };
+}
+
+test("the gate reads the accepted step and the work done since it", () => {
+  const messages: unknown[] = [
+    stepCall("l1", "understand"),
+    stepResult("l1", { step: "understand", model: "openai/gpt-5-mini" }),
+    stepCall("l2", "plan"),
+    stepResult("l2", { step: "plan", model: "openai/gpt-5.1-thinking" }),
+    stepCall("l3", "build"),
+    stepResult("l3", { step: "build", model: "openai/gpt-5.1-codex" }),
+    stepCall("l4", "run"),
+    stepResult("l4", { step: "run", refused: true, message: "Refused" }),
+    workCall("w1", "write_file"),
+  ];
+  const gate = loopGateFromMessages(messages);
+  assert.equal(gate.activeStep, "build");
+  assert.deepEqual([...gate.workSinceStep], ["write_file"]);
+});
+
+test("moving forward follows the loop order", () => {
+  assert.deepEqual(checkLoopStep("understand", { activeStep: null, workSinceStep: new Set() }), { ok: true });
+  assert.equal(checkLoopStep("plan", { activeStep: null, workSinceStep: new Set() }).ok, false);
+  assert.equal(checkLoopStep("test", { activeStep: "build", workSinceStep: new Set(["write_file"]) }).ok, false);
+  assert.equal(checkLoopStep("plan", { activeStep: "build", workSinceStep: new Set(["write_file"]) }).ok, false);
+  assert.equal(checkLoopStep("build", { activeStep: "build", workSinceStep: new Set(["write_file"]) }).ok, false);
+  assert.equal(checkLoopStep("run", { activeStep: "deliver", workSinceStep: new Set(["bash"]) }).ok, false);
+  assert.deepEqual(checkLoopStep("plan", { activeStep: "understand", workSinceStep: new Set() }), { ok: true });
+  assert.deepEqual(checkLoopStep("build", { activeStep: "plan", workSinceStep: new Set() }), { ok: true });
+});
+
+test("build, run, test and fix need real work before the step can move", () => {
+  const noWork = { activeStep: "build" as const, workSinceStep: new Set<string>() };
+  const refused = checkLoopStep("run", noWork);
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.match(refused.message, /write_file/);
+
+  for (const [active, next] of [["run", "test"], ["test", "fix"], ["test", "deliver"], ["fix", "test"]] as const) {
+    const gate = { activeStep: active, workSinceStep: new Set(["read_file"]) };
+    assert.equal(checkLoopStep(next, gate).ok, false, `${active} cannot leave on a read only`);
+  }
+  assert.deepEqual(checkLoopStep("run", { activeStep: "build", workSinceStep: new Set(["write_file"]) }), { ok: true });
+  assert.deepEqual(checkLoopStep("test", { activeStep: "run", workSinceStep: new Set(["bash"]) }), { ok: true });
+  assert.deepEqual(checkLoopStep("deliver", { activeStep: "test", workSinceStep: new Set(["bash"]) }), { ok: true });
+  assert.deepEqual(checkLoopStep("fix", { activeStep: "test", workSinceStep: new Set(["bash"]) }), { ok: true });
+  assert.deepEqual(checkLoopStep("test", { activeStep: "fix", workSinceStep: new Set(["edit_file"]) }), { ok: true });
 });
