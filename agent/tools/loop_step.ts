@@ -17,6 +17,7 @@ export default defineTool({
     "with the workspace tools (bash, read_file, write_file, edit_file). Do not call it twice in a row. " +
     "Calls that skip ahead, repeat a step, or leave build/run/test/fix before doing real work are refused and the model stays on the current step. " +
     "After plan, keep going: call loop_step build, write the files, run the tests and deliver. " +
+    "Run tests with the project's runner (for Node: node --test <file>, not plain node <file>) so the output carries real pass/fail totals; deliver is refused without passing totals. " +
     `At most ${MAX_FIX_LOOPS} fix loops are allowed in one turn; after the last one, deliver and report what is stuck. ` +
     "It returns the model the step will actually use, the unproven candidate ids, the step's timeout and the next action. " +
     "An id that has not answered on the live gateway cannot run a turn, so it stays a candidate.",
@@ -49,7 +50,7 @@ export default defineTool({
 
     const next =
       step === "deliver"
-        ? "Give the boss the real result now: files created, commands run, test output and the live link or pull request. Do not call loop_step again."
+        ? "Give the boss the real result now: files created, commands run, the real test output with pass/fail totals, and the live link or pull request. Do not call loop_step again."
         : step === "plan"
           ? "Do not stop at the plan. Call loop_step build now. After it returns, create the real files with write_file or bash — do not call loop_step again until the files exist."
           : step === "build"
@@ -57,9 +58,9 @@ export default defineTool({
             : step === "fix"
               ? `Fix the cause now with edit_file, write_file or bash, rerun the failing test with bash, then call loop_step test or deliver. Stop after ${MAX_FIX_LOOPS} fix loops and report what is stuck.`
               : step === "run"
-                ? "Run the code with bash now and read the output. After the command has run, call loop_step test."
+                ? "Run the code with bash now and read the output. Test with the project's runner (for Node: node --test <file>), then call loop_step test."
                 : step === "test"
-                  ? "Run the real test command with bash now and read its output. If it fails, call loop_step fix; if it passes, call loop_step deliver or give the final answer. Do not claim a result you did not see."
+                  ? "Run the real test command with bash now using the project's runner (for Node: node --test <file>, not plain node <file>) so it prints pass/fail totals. Read the output; if it fails, call loop_step fix; if it passes, call loop_step deliver. Do not claim a result you did not see."
                   : "Do this step's work now with bash, read_file, write_file or edit_file in this same turn. Do not call loop_step again until that work is done.";
 
     return {

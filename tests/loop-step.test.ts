@@ -109,9 +109,40 @@ test("build, run, test and fix need real work before the step can move", () => {
   }
   assert.deepEqual(checkLoopStep("run", { activeStep: "build", workSinceStep: new Set(["write_file"]) }), { ok: true });
   assert.deepEqual(checkLoopStep("test", { activeStep: "run", workSinceStep: new Set(["bash"]) }), { ok: true });
-  assert.deepEqual(checkLoopStep("deliver", { activeStep: "test", workSinceStep: new Set(["bash"]) }), { ok: true });
   assert.deepEqual(checkLoopStep("fix", { activeStep: "test", workSinceStep: new Set(["bash"]) }), { ok: true });
   assert.deepEqual(checkLoopStep("test", { activeStep: "fix", workSinceStep: new Set(["edit_file"]) }), { ok: true });
+});
+
+test("deliver needs passing test totals from the active step, and reads them from bash output", () => {
+  const missing = checkLoopStep("deliver", { activeStep: "test", workSinceStep: new Set(["bash"]) });
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.match(missing.message, /node --test/);
+
+  const failing = checkLoopStep("deliver", { activeStep: "test", workSinceStep: new Set(["bash"]), testPassed: 1, testFailed: 2 });
+  assert.equal(failing.ok, false);
+  if (!failing.ok) assert.match(failing.message, /2 failed/);
+
+  assert.deepEqual(checkLoopStep("deliver", { activeStep: "test", workSinceStep: new Set(["bash"]), testPassed: 2, testFailed: 0 }), { ok: true });
+  assert.equal(checkLoopStep("deliver", { activeStep: "fix", workSinceStep: new Set(["edit_file"]) }).ok, false, "fix must rerun the tests before delivering");
+
+  const messages: unknown[] = [
+    stepCall("l1", "test"),
+    stepResult("l1", { step: "test" }),
+    workCall("b1", "bash"),
+    {
+      role: "tool",
+      content: [{
+        type: "tool-result",
+        toolCallId: "b1",
+        toolName: "bash",
+        output: { type: "json", value: { stdout: "v26.13.1\nℹ tests 2\nℹ pass 2\nℹ fail 0\n", stderr: "", exitCode: 0 } },
+      }],
+    },
+  ];
+  const gate = loopGateFromMessages(messages);
+  assert.equal(gate.testPassed, 2);
+  assert.equal(gate.testFailed, 0);
+  assert.deepEqual(checkLoopStep("deliver", gate), { ok: true });
 });
 
 test("a turn allows eight fix loops and refuses the ninth", () => {
@@ -135,6 +166,15 @@ test("a turn allows eight fix loops and refuses the ninth", () => {
     assert.equal(checkLoopStep("test", loopGateFromMessages(messages)).ok, true, `retest after fix ${loop} is allowed`);
     messages.push(stepCall(`t${loop}`, "test"), stepResult(`t${loop}`, { step: "test" }), workCall(`w${(id += 1)}`, "bash"));
   }
+  messages.push({
+    role: "tool",
+    content: [{
+      type: "tool-result",
+      toolCallId: `w${id}`,
+      toolName: "bash",
+      output: { type: "json", value: { stdout: "ℹ tests 1\nℹ pass 1\nℹ fail 0\n", stderr: "", exitCode: 0 } },
+    }],
+  });
   const gate = loopGateFromMessages(messages);
   assert.equal(gate.fixLoops, 8);
   assert.equal(gate.activeStep, "test");

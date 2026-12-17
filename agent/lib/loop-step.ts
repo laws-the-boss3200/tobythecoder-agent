@@ -1,3 +1,4 @@
+import { countTests, flattenCallOutput } from "../../lib/turn-receipt.ts";
 import type { LoopStep } from "./model-router";
 import { MAX_FIX_LOOPS } from "./spend-limits.ts";
 
@@ -58,6 +59,9 @@ export type LoopGate = {
   readonly workSinceStep: ReadonlySet<string>;
   /** Accepted fix declarations so far in this turn; at most MAX_FIX_LOOPS. */
   readonly fixLoops?: number;
+  /** Test totals printed by commands since the active step was declared. */
+  readonly testPassed?: number;
+  readonly testFailed?: number;
 };
 
 /** The only steps allowed after each step. `deliver` is final. */
@@ -111,6 +115,8 @@ export function loopGateFromMessages(messages: readonly unknown[]): LoopGate {
   let activeStep: LoopStep | null = null;
   let work = new Set<string>();
   let fixLoops = 0;
+  let testPassed = 0;
+  let testFailed = 0;
 
   for (const message of messages) {
     if (!isRecord(message) || !Array.isArray(message.content)) continue;
@@ -138,13 +144,25 @@ export function loopGateFromMessages(messages: readonly unknown[]): LoopGate {
         if (isLoopStep(step)) {
           activeStep = step;
           work = new Set();
+          testPassed = 0;
+          testFailed = 0;
           if (step === "fix") fixLoops += 1;
+        }
+      }
+      for (const part of message.content) {
+        if (!isRecord(part) || part.type !== "tool-result" || part.toolName === LOOP_STEP_TOOL) continue;
+        // Only the newest test totals in the step count, so a rerun after a
+        // flaky first run is judged on what the last command printed.
+        const totals = countTests(flattenCallOutput(part.output) ?? "");
+        if (totals.passed > 0 || totals.failed > 0) {
+          testPassed = totals.passed;
+          testFailed = totals.failed;
         }
       }
     }
   }
 
-  return { activeStep, workSinceStep: work, fixLoops };
+  return { activeStep, workSinceStep: work, fixLoops, testPassed, testFailed };
 }
 
 export type LoopStepCheck = { readonly ok: true } | { readonly ok: false; readonly message: string };
@@ -186,6 +204,23 @@ export function checkLoopStep(step: LoopStep, gate: LoopGate): LoopStepCheck {
       ok: false,
       message: `Refused: step "${active}" has not done its work yet, so "${step}" is blocked and the model stays on "${active}". ${gateRule.message}`,
     };
+  }
+
+  if (step === "deliver" && (active === "test" || active === "fix")) {
+    const failed = gate.testFailed ?? 0;
+    const passed = gate.testPassed ?? 0;
+    if (failed > 0) {
+      return {
+        ok: false,
+        message: `Refused: the tests reported ${failed} failed, so this cannot be delivered. Call loop_step "fix" (up to ${MAX_FIX_LOOPS} fix loops), fix the cause and rerun the tests.`,
+      };
+    }
+    if (passed === 0) {
+      return {
+        ok: false,
+        message: `Refused: no passing test totals were recorded in step "${active}". Run the real test command with bash using the project's runner (for Node: node --test <file>, not plain node <file>) so it prints pass and fail totals, then call loop_step "deliver".`,
+      };
+    }
   }
 
   if (step === "fix" && (gate.fixLoops ?? 0) >= MAX_FIX_LOOPS) {

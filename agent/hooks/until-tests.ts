@@ -16,10 +16,10 @@ function outputText(output: unknown): string {
 
 /** The next step a stopped build should take: toward run and test first. */
 function nextInstruction(step: string | undefined): string {
-  if (step === "build") return "Call loop_step run now. After it returns, run the real test command with bash and read the output.";
-  if (step === "run") return "Call loop_step test now, run the real test command with bash and read the output.";
-  if (step === "test") return "Call loop_step fix if a test failed, otherwise call loop_step deliver, then give the real result.";
-  if (step === "fix") return "Call loop_step test now after rerunning the tests with bash.";
+  if (step === "build") return "Call loop_step run now. After it returns, run the tests with the project's runner (for Node: node --test <file>, not plain node <file>) and read the pass/fail totals.";
+  if (step === "run") return "Call loop_step test now, run the tests with the project's runner (for Node: node --test <file>, not plain node <file>) and read the pass/fail totals.";
+  if (step === "test") return "Call loop_step fix if a test failed, otherwise call loop_step deliver, then give the real result with the test totals.";
+  if (step === "fix") return "Call loop_step test now after rerunning the tests with the project's runner and reading the pass/fail totals.";
   if (step === "plan") return "Call loop_step build now, create the real files, then continue through run and test.";
   return "Call loop_step understand, then move through plan, build and run, and run the real tests with bash.";
 }
