@@ -35,7 +35,7 @@ import {
   type ChatAttachmentView,
 } from "@/lib/chat-attachment";
 import { chatMessageError } from "@/lib/chat-message";
-import { draftReceipt, humanDuration, type ReceiptDraft } from "@/lib/turn-receipt";
+import { draftReceipt, flattenCallOutput, humanDuration, type ReceiptDraft } from "@/lib/turn-receipt";
 import { classifyTask, explainTiming, measureSteps } from "@/lib/build-timing";
 import {
   Conversation,
@@ -1002,17 +1002,8 @@ function ReceiptNote({ receipt }: { readonly receipt: ReceiptDraft & { readonly 
  * runner prints its totals at the end, and its first lines say what ran.
  */
 function flattenOutput(value: unknown): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  let text: string;
-  if (typeof value === "string") {
-    text = value;
-  } else {
-    try {
-      text = JSON.stringify(value);
-    } catch {
-      return undefined;
-    }
-  }
+  const text = flattenCallOutput(value);
+  if (text === undefined) return undefined;
   if (text.length <= MAX_OUTPUT_CHARS) return text;
   const head = text.slice(0, 8_000);
   const tail = text.slice(-(MAX_OUTPUT_CHARS - 8_000));

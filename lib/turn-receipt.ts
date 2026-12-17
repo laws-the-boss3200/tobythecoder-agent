@@ -90,6 +90,37 @@ export function countTests(output: string): { readonly failed: number; readonly 
   return { failed, passed };
 }
 
+/**
+ * A tool call's output as plain text with real newlines. Bash and other tools
+ * return objects such as { stdout, stderr }, and a JSON dump would escape every
+ * newline, hiding line-anchored totals like "ℹ pass 2" from countTests.
+ */
+export function flattenCallOutput(value: unknown, depth = 0): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string") return value;
+
+  if (typeof value === "object" && depth < 4) {
+    const record = value as Record<string, unknown>;
+    const fields = ["stdout", "stderr", "content", "text", "message", "output", "value"];
+    const parts: string[] = [];
+    let found = false;
+    for (const field of fields) {
+      if (!(field in record)) continue;
+      const part = flattenCallOutput(record[field], depth + 1);
+      if (part === undefined) continue;
+      found = true;
+      if (part.length > 0) parts.push(part);
+    }
+    if (found) return parts.join("\n");
+  }
+
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
+}
+
 function durationSeconds(calls: readonly TurnCall[], turn: { endedAt?: string; startedAt?: string }) {
   const starts = calls.flatMap((call) => (call.startedAt ? [Date.parse(call.startedAt)] : []));
   const ends = calls.flatMap((call) => (call.endedAt ? [Date.parse(call.endedAt)] : []));

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { countTests, draftReceipt } from "../lib/turn-receipt.ts";
+import { countTests, draftReceipt, flattenCallOutput } from "../lib/turn-receipt.ts";
 
 const nodeTestOutput = [
   "✔ add works (1.458565ms)",
@@ -34,6 +34,24 @@ test("a passing bash test run verifies the receipt even when the label is Bash",
   assert.equal(draft.passed, 2);
   assert.equal(draft.failed, 0);
   assert.match(draft.summary, /Verified · The tests passed: 2 passed, 0 failed\./);
+});
+
+test("a bash result object keeps real newlines so node test totals are counted", () => {
+  const wrapped = { type: "json", value: { exitCode: 0, stderr: "", stdout: `v26.13.1\n11.20.0\n${nodeTestOutput}` } };
+  const flat = flattenCallOutput(wrapped) ?? "";
+  assert.ok(flat.includes("\nℹ pass 2\n"));
+
+  const draft = draftReceipt({
+    calls: [
+      { label: "Write test.mjs", name: "write_file", output: flattenCallOutput({ existed: false }), state: "completed" },
+      { label: "Bash", name: "bash", output: flat, state: "completed" },
+    ],
+    prompt: "Build a tiny calculator app and run the tests.",
+    turnFailed: false,
+  });
+  assert.equal(draft.verified, true);
+  assert.equal(draft.passed, 2);
+  assert.equal(draft.failed, 0);
 });
 
 test("a failing test total is never verified and reports the fail count", () => {

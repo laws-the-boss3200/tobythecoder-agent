@@ -2,7 +2,7 @@ import { defineState } from "eve/context";
 import { calls } from "eve/events";
 import { defineHook } from "eve/hooks";
 
-import { countTests } from "../../lib/turn-receipt.ts";
+import { countTests, flattenCallOutput } from "../../lib/turn-receipt.ts";
 import { LOOP_STEP_TOOL, isRefusedLoopStep, stepFromCall } from "../lib/loop-step.ts";
 
 const attempts = defineState("toby.until-tests.attempts", () => 0);
@@ -11,18 +11,7 @@ const WORK_TOOLS = new Set(["write_file", "edit_file", "bash"]);
 
 /** The text a tool call printed, from whichever output shape eve stored. */
 function outputText(output: unknown): string {
-  if (typeof output === "string") return output;
-  if (output === null || typeof output !== "object") return "";
-  const value = output as Record<string, unknown>;
-  const parts = [value.stdout, value.stderr, value.content, value.text].filter(
-    (part): part is string => typeof part === "string",
-  );
-  if (parts.length > 0) return parts.join("\n");
-  try {
-    return JSON.stringify(output);
-  } catch {
-    return "";
-  }
+  return flattenCallOutput(output) ?? "";
 }
 
 /** The next step a stopped build should take: toward run and test first. */
