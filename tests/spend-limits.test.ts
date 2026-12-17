@@ -271,11 +271,20 @@ test("installing the guarded gateway takes over the AI SDK default once", () => 
   const globals = globalThis as { AI_SDK_DEFAULT_PROVIDER?: unknown };
   const previous = globals.AI_SDK_DEFAULT_PROVIDER;
   const previousKey = process.env.AI_GATEWAY_API_KEY;
+  const previousVercel = process.env.VERCEL;
 
   try {
     globals.AI_SDK_DEFAULT_PROVIDER = undefined;
     delete process.env.AI_GATEWAY_API_KEY;
+    delete process.env.VERCEL;
     assert.equal(installGuardedGateway(), false, "no key, no guard: eve dev keeps its own broker");
+
+    // Vercel Functions authenticate the gateway with the request OIDC token,
+    // not an env variable, so the guard must install there too.
+    process.env.VERCEL = "1";
+    assert.equal(installGuardedGateway(), true, "Vercel runtime installs the guard");
+    globals.AI_SDK_DEFAULT_PROVIDER = undefined;
+    delete process.env.VERCEL;
 
     process.env.AI_GATEWAY_API_KEY = "test-key";
     assert.equal(installGuardedGateway(), true);
@@ -285,6 +294,8 @@ test("installing the guarded gateway takes over the AI SDK default once", () => 
     globals.AI_SDK_DEFAULT_PROVIDER = previous;
     if (previousKey === undefined) delete process.env.AI_GATEWAY_API_KEY;
     else process.env.AI_GATEWAY_API_KEY = previousKey;
+    if (previousVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = previousVercel;
   }
 });
 

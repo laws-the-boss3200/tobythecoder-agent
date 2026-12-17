@@ -88,14 +88,36 @@ export async function POST(request: Request) {
 
   try {
     const quota = await takeDailyChatMessage({ limit, userEmail: email });
+    const resetsAt = nextUtcMidnight();
+    const remaining = Math.max(0, limit - quota.used);
     if (!quota.allowed) {
       return NextResponse.json(
-        { ...quota, allowed: false, beta: true, error: refusal(limit), plan: "Free beta" },
+        {
+          ...quota,
+          allowed: false,
+          beta: true,
+          error: refusal(limit),
+          plan: "Free beta",
+          remaining,
+          resetsAt,
+        },
         { status: 429, headers: NO_STORE },
       );
     }
 
-    return NextResponse.json({ ...quota, allowed: true, beta: true, plan: "Free beta" }, { headers: NO_STORE });
+    return NextResponse.json(
+      {
+        ...quota,
+        allowed: true,
+        beta: true,
+        limit,
+        plan: "Free beta",
+        remaining,
+        resetsAt,
+        used: quota.used,
+      },
+      { headers: NO_STORE },
+    );
   } catch (error) {
     logger.error("Unable to count a chat message", {
       error: (error as Error | undefined)?.message,

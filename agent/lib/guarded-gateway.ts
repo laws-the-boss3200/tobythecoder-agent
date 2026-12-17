@@ -84,10 +84,16 @@ export function guardedProvider<T extends ProviderLike>(base: T) {
   };
 }
 
-/** True when a credential exists for the real gateway. */
+/**
+ * True when the real gateway can authenticate. On Vercel Functions the OIDC
+ * token is read from the request context by `@ai-sdk/gateway` (through
+ * `getVercelOidcToken()`), not from `VERCEL_OIDC_TOKEN`, so `VERCEL=1` counts.
+ */
 function hasGatewayCredential(): boolean {
   return Boolean(
-    process.env.AI_GATEWAY_API_KEY?.trim() || process.env.VERCEL_OIDC_TOKEN?.trim(),
+    process.env.AI_GATEWAY_API_KEY?.trim() ||
+      process.env.VERCEL_OIDC_TOKEN?.trim() ||
+      process.env.VERCEL === "1",
   );
 }
 

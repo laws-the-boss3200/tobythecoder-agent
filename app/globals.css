@@ -179,17 +179,18 @@ textarea {
 }
 
 /*
- * A section label: dark matte red, with a soft white sheen at 8% strength. The
+ * A section label: a lightened brand red that keeps the red tint and clears
+ * WCAG AA on the dark background, with a soft white sheen at the centre. The
  * sheen is painted into the glyphs only (a gradient clipped to the text), so it
  * reads as a pearly gloss and never as a light box behind the words.
  */
 @utility section-label {
-  color: var(--brand-red);
+  color: color-mix(in srgb, var(--brand-red) 45%, white);
   background-image: linear-gradient(
     100deg,
-    var(--brand-red) 0%,
-    color-mix(in srgb, var(--brand-red) 92%, white) 50%,
-    var(--brand-red) 100%
+    color-mix(in srgb, var(--brand-red) 52%, white) 0%,
+    color-mix(in srgb, var(--brand-red) 38%, white) 50%,
+    color-mix(in srgb, var(--brand-red) 52%, white) 100%
   );
   background-clip: text;
   -webkit-background-clip: text;

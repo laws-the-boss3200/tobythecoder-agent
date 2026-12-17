@@ -38,7 +38,7 @@ export function MobileNav({ links }: { readonly links: readonly NavLink[] }) {
       </button>
       {open ? (
         <div
-          className="absolute inset-x-0 top-full border-b border-white/10 bg-[#07040c]/98 px-5 pt-2 pb-5 shadow-2xl backdrop-blur"
+          className="absolute inset-x-0 top-full border-b border-white/10 bg-[#07040c] px-5 pt-2 pb-5 shadow-2xl"
           id="mobile-menu"
         >
           <nav aria-label="Mobile" className="flex flex-col">
