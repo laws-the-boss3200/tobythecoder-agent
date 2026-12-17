@@ -70,45 +70,45 @@ export function isRateLimitError(error: unknown): boolean {
 
 /**
  * A model that tries the cheap gateway model when the routed model is rate
- * limited. The fallback gets the same wrapped, trimmed prompt and work cap as
- * the routed model, because a raw gateway call with the caller's v4 options
+ * limited, then the verified thinking model if the cheap model is also rate
+ * limited. Every fallback gets the same wrapped, trimmed prompt and output cap
+ * as the routed model, because a raw gateway call with the caller's v4 options
  * loses the tool history.
  */
 function withRateLimitFallback(base: ProviderLike, id: string) {
-  const primary = gatewayModel(base, id) as unknown as {
+  type WrappedModel = {
     doGenerate(options: unknown): Promise<unknown>;
     doStream(options: unknown): Promise<unknown>;
   };
-  const fallbackId = id === CHEAP_MODEL ? "openai/gpt-5.1-thinking" : CHEAP_MODEL;
-  type Fallback = {
-    doGenerate(options: unknown): Promise<unknown>;
-    doStream(options: unknown): Promise<unknown>;
+  const primary = gatewayModel(base, id) as unknown as WrappedModel;
+  const fallbackIds = [CHEAP_MODEL, "openai/gpt-5.1-thinking"].filter((candidate) => candidate !== id);
+  const fallbackModels = new Map<string, WrappedModel>();
+  const fallback = (fallbackId: string): WrappedModel => {
+    let model = fallbackModels.get(fallbackId);
+    if (model === undefined) {
+      model = gatewayModel(base, fallbackId, id) as unknown as WrappedModel;
+      fallbackModels.set(fallbackId, model);
+    }
+    return model;
   };
-  let fallbackModel: Fallback | undefined;
-  const fallback = () =>
-    (fallbackModel ??= gatewayModel(base, fallbackId, id) as unknown as Fallback);
+  const attempt = async (method: "doGenerate" | "doStream", options: unknown) => {
+    let lastError: unknown;
+    const candidates = [primary, ...fallbackIds.map((fallbackId) => () => fallback(fallbackId))];
+    for (const candidate of candidates) {
+      try {
+        return await (typeof candidate === "function" ? candidate() : candidate)[method](options);
+      } catch (error) {
+        if (!isRateLimitError(error)) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error("Rate limit reached on every fallback model.");
+  };
 
   return new Proxy(primary as unknown as object, {
     get(target, property, receiver) {
-      if (property === "doGenerate") {
-        return async (options: unknown) => {
-          try {
-            return await primary.doGenerate(options);
-          } catch (error) {
-            if (isRateLimitError(error)) return fallback().doGenerate(options);
-            throw error;
-          }
-        };
-      }
-      if (property === "doStream") {
-        return async (options: unknown) => {
-          try {
-            return await primary.doStream(options);
-          } catch (error) {
-            if (isRateLimitError(error)) return fallback().doStream(options);
-            throw error;
-          }
-        };
+      if (property === "doGenerate" || property === "doStream") {
+        return (options: unknown) => attempt(property, options);
       }
       const value = Reflect.get(target, property, receiver);
       return typeof value === "function" ? value.bind(target) : value;

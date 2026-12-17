@@ -394,3 +394,39 @@ test("a rate-limited work model falls back to the cheap gateway model", async ()
   assert.equal(seen[0]?.modelId, CHEAP_MODEL);
   assert.equal(seen[0]?.maxOutputTokens, WORK_MAX_OUTPUT_TOKENS);
 });
+
+test("a rate-limited cheap fallback moves on to the thinking model", async () => {
+  const seen: { modelId: string; maxOutputTokens?: number }[] = [];
+  const rateLimited = () => {
+    throw Object.assign(new Error("Rate limit reached"), { name: "GatewayRateLimitError", statusCode: 429 });
+  };
+  const provider = {
+    languageModel(id: string) {
+      const modelId = id;
+      return {
+        modelId,
+        provider: "gateway",
+        specificationVersion: "v4",
+        supportedUrls: {},
+        doGenerate: async (options: { maxOutputTokens?: number }) => {
+          if (modelId !== "openai/gpt-5.1-thinking") rateLimited();
+          seen.push({ modelId, maxOutputTokens: options.maxOutputTokens });
+          return { content: [{ type: "text", text: "ready" }], finishReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 }, warnings: [] };
+        },
+        doStream: async (options: { maxOutputTokens?: number }) => {
+          if (modelId !== "openai/gpt-5.1-thinking") rateLimited();
+          seen.push({ modelId, maxOutputTokens: options.maxOutputTokens });
+          return { stream: new ReadableStream({ start(controller) { controller.close(); } }) };
+        },
+      };
+    },
+  };
+  const guarded = guardedProvider(provider);
+  const model = guarded.languageModel("openai/gpt-5.1-codex") as unknown as ModelForStream;
+  const result = await model.doStream({ prompt: [{ role: "user", content: "write it" }] });
+
+  assert.ok(result !== undefined);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]?.modelId, "openai/gpt-5.1-thinking");
+  assert.equal(seen[0]?.maxOutputTokens, WORK_MAX_OUTPUT_TOKENS);
+});
