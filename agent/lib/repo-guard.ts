@@ -2,8 +2,8 @@
  * Command-level repo safety. `github.authorize` runs before every `gh` command,
  * so this is the hard stop that keeps work on a new branch: it refuses pushes
  * to main/master (and HEAD or globs that could resolve to them), force pushes,
- * branch-less pushes, PRs without an explicit safe --head, PR merges, and
- * repository writes through `gh api`.
+ * branch-less pushes, PRs without an explicit safe --head, PR merges, and any
+ * mutating `gh api` call.
  */
 
 const PROTECTED_BRANCHES = new Set(["main", "master", "trunk"]);
@@ -148,36 +148,6 @@ function findGitSubcommand(argv: readonly string[]): { start: number; subcommand
   return null;
 }
 
-function apiEndpoint(argv: readonly string[]): string {
-  const optionsWithValue = new Set([
-    "-X",
-    "--method",
-    "-H",
-    "--header",
-    "-f",
-    "--field",
-    "-F",
-    "--raw-field",
-    "--input",
-    "-q",
-    "--jq",
-    "-t",
-    "--template",
-    "--preview",
-    "--hostname",
-    "--cache",
-  ]);
-  for (let index = 2; index < argv.length; index += 1) {
-    const token = argv[index]!;
-    if (token.startsWith("-")) {
-      if (optionsWithValue.has(token)) index += 1;
-      continue;
-    }
-    return token;
-  }
-  return "";
-}
-
 function checkGh(argv: readonly string[]): RepoCommandDecision {
   const subcommand = argv[1] ?? "";
   const action = argv[2] ?? "";
@@ -211,20 +181,9 @@ function checkGh(argv: readonly string[]): RepoCommandDecision {
     const hasFields = hasFlag(argv.slice(2), ["-f", "--field", "-F", "--raw-field", "--input"]);
     const mutating = (method !== undefined && !["GET", "HEAD"].includes(method)) || (method === undefined && hasFields);
     if (mutating) {
-      const endpoint = apiEndpoint(argv);
-      const repositoryWrite = [
-        /\/git\/refs\b/i,
-        /\/git\/trees\b/i,
-        /\/git\/commits\b/i,
-        /\/contents\b/i,
-        /\/merges\b/i,
-        /\/pulls(?:\/\d+\/merge)?\b/i,
-      ].some((pattern) => pattern.test(endpoint));
-      if (/(?:^|\/)repos\//i.test(endpoint) && repositoryWrite) {
-        return deny(
-          "Do not write to repository refs, contents or pull requests through gh api. Use git on a new branch and gh pr create.",
-        );
-      }
+      return deny(
+        "Do not change GitHub data through gh api. Use git on a new branch for code and gh pr create for a pull request.",
+      );
     }
     return ALLOW;
   }

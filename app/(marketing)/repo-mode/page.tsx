@@ -61,10 +61,11 @@ export default function RepoModePage() {
             </p>
           </li>
           <li className={cardClass}>
-            <h3 className="text-base font-medium text-white">Uses only your access</h3>
+            <h3 className="text-base font-medium text-white">Scoped to one repository</h3>
             <p className="text-sm leading-6 text-white">
-              Commands run with your own GitHub access, limited to the repositories where you are an
-              owner, member or collaborator. Toby stops and says so when access is missing.
+              Repo work runs only in the repository where you mention Toby. A GitHub App token for that
+              one repository is exchanged at the network firewall for one command at a time. The guard
+              refuses commands aimed at any other repository.
             </p>
           </li>
           <li className={cardClass}>

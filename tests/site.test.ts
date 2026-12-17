@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { FREE_DAILY_MESSAGES } from "../agent/lib/spend-limits.ts";
+import {
+  FREE_DAILY_MESSAGES,
+  MAX_FIX_LOOPS,
+  TURN_MAX_LOOP_STEPS,
+  TURN_MAX_MODEL_CALLS,
+} from "../agent/lib/spend-limits.ts";
 import { brokerGitHubLease } from "../agent/lib/github.ts";
 import { evaluateRepoCommand, isProtectedBranch } from "../agent/lib/repo-guard.ts";
 import {
@@ -319,8 +324,6 @@ test("repo guard blocks every way to write main, force-push or merge", () => {
     ["gh", "pr", "view", "12"],
     ["gh", "issue", "view", "3"],
     ["gh", "api", "repos/o/r/issues"],
-    ["gh", "api", "-X", "POST", "repos/o/r/issues", "-f", "title=bug"],
-    ["gh", "api", "-X", "PATCH", "/repos/o/r/issues/1", "-f", "state=closed"],
     ["gh", "api", "/repos/o/r/git/refs/heads/main"],
     ["gh-signed-commit", "--branch", "fix/a", "-m", "Fix the bug"],
     ["gh-signed-commit", "--branch=fix/a", "-m", "Fix"],
@@ -361,6 +364,8 @@ test("repo guard blocks every way to write main, force-push or merge", () => {
     ["gh", "pr", "create", "-H", "refs/heads/main"],
     ["gh", "pr", "merge", "12"],
     ["gh", "repo", "sync"],
+    ["gh", "api", "-X", "POST", "repos/o/r/issues", "-f", "title=bug"],
+    ["gh", "api", "-X", "PATCH", "/repos/o/r/issues/1", "-f", "state=closed"],
     ["gh", "api", "-X", "POST", "repos/o/r/git/refs", "-f", "ref=refs/heads/main"],
     ["gh", "api", "--method", "PUT", "/repos/o/r/contents/README.md", "-f", "content=x"],
     ["gh", "api", "-X", "PUT", "https://api.github.com/repos/o/r/pulls/1/merge"],
@@ -398,8 +403,8 @@ test("sandbox limits set a 30 minute lifetime, 2 vCPUs and an allow-list with no
   const writeFileSource = read("agent/tools/write_file.ts");
   assert.match(writeFileSource, /eve\/tools\/write_file/);
   const gitSource = read("agent/extensions/git.ts");
-  assert.match(gitSource, /isRepoCommandAllowed\(argv\)/);
-  assert.match(gitSource, /auth !== null/);
+  assert.match(gitSource, /isGitHubCommandAuthorized\(argv, auth, repository\)/);
+  assert.match(gitSource, /principalType:\s*"app"/);
 });
 
 test("GitHub lease broker keeps the base allow-list in both directions", async () => {
@@ -450,7 +455,10 @@ test("marketing copy matches the live limits and the seven-step loop", () => {
   assert.equal(SANDBOX_LIMITS.length, 5);
   assert.ok(SANDBOX_LIMITS.some((limit) => limit.value === "30 minutes"));
   assert.ok(SANDBOX_LIMITS.some((limit) => limit.value.includes("4 GB")));
-  assert.ok(SANDBOX_LIMITS.some((limit) => limit.value.includes("12 model calls")));
+  const spendLimit = SANDBOX_LIMITS.find((limit) => limit.label === "Spend");
+  assert.ok(spendLimit?.value.includes(`${TURN_MAX_MODEL_CALLS} model calls`));
+  assert.ok(spendLimit?.detail.includes(`${TURN_MAX_LOOP_STEPS} loop steps`));
+  assert.ok(spendLimit?.detail.includes(`${MAX_FIX_LOOPS} fix loops`));
 });
 
 test("migrations define the new tables, owner-scoped repos and RLS for server tables", () => {

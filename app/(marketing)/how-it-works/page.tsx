@@ -27,7 +27,7 @@ export default function HowItWorksPage() {
 
       <section aria-labelledby="steps-title" className="mt-14">
         <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="steps-title">
-          Seven steps, one pass
+          Seven steps, in order
         </h2>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-white sm:text-base">
           The step Toby is on is shown while it works, and the live log streams what is happening as it
@@ -85,8 +85,8 @@ export default function HowItWorksPage() {
         </dl>
         <p className="mt-6 max-w-3xl text-sm leading-6 text-white">
           Sandboxes cannot read another account&apos;s data. Server secrets are not placed inside them.
-          For repo work, your GitHub credential is injected at the network firewall for one command at
-          a time and then cleared.
+          For repo work, a GitHub App token scoped to that one repository is exchanged at the network
+          firewall for one command at a time and then cleared.
         </p>
       </section>
 

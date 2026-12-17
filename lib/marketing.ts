@@ -1,5 +1,10 @@
 /** Shared copy for the landing page and the dedicated marketing pages. */
-import { FREE_DAILY_MESSAGES } from "../agent/lib/spend-limits.ts";
+import {
+  FREE_DAILY_MESSAGES,
+  MAX_FIX_LOOPS,
+  TURN_MAX_LOOP_STEPS,
+  TURN_MAX_MODEL_CALLS,
+} from "../agent/lib/spend-limits.ts";
 
 export const NAV_LINKS = [
   { href: "/how-it-works", label: "How it works" },
@@ -121,13 +126,13 @@ export const SANDBOX_LIMITS = [
   },
   {
     label: "Spend",
-    value: `12 model calls · ${FREE_DAILY_MESSAGES} messages/day`,
-    detail: "A turn is capped at 12 model calls and one pass of the seven steps. Free beta accounts get 10 messages per day.",
+    value: `${TURN_MAX_MODEL_CALLS} model calls · ${FREE_DAILY_MESSAGES} messages/day`,
+    detail: `A turn is capped at ${TURN_MAX_LOOP_STEPS} loop steps (up to ${MAX_FIX_LOOPS} fix loops) and ${TURN_MAX_MODEL_CALLS} model calls. Free beta accounts get ${FREE_DAILY_MESSAGES} messages per day.`
   },
   {
     label: "Secrets and data",
     value: "Isolated",
-    detail: "No server secrets or other accounts' data are placed in a sandbox. GitHub credentials are injected at the network firewall for one command at a time.",
+    detail: "No server secrets or other accounts' data are placed in a sandbox. A GitHub App token scoped to one repository is exchanged at the network firewall for one command at a time.",
   },
 ] as const;
 
