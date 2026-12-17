@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { LOOP_STEPS, gatewayUsableModels, routeForStep, safeModelForStep, unverifiedModels } from "../lib/model-router.ts";
 import { checkLoopStep, loopGateFromMessages } from "../lib/loop-step.ts";
-import { takeLoopStep, turnLimitMessage } from "../lib/spend-limits.ts";
+import { MAX_FIX_LOOPS, takeLoopStep, turnLimitMessage } from "../lib/spend-limits.ts";
 
 // Declaring the step is what routes it: the dynamic model in `agent/agent.ts`
 // reads the latest completed call to this tool and picks that step's model.
@@ -17,6 +17,7 @@ export default defineTool({
     "with the workspace tools (bash, read_file, write_file, edit_file). Do not call it twice in a row. " +
     "Calls that skip ahead, repeat a step, or leave build/run/test/fix before doing real work are refused and the model stays on the current step. " +
     "After plan, keep going: call loop_step build, write the files, run the tests and deliver. " +
+    `At most ${MAX_FIX_LOOPS} fix loops are allowed in one turn; after the last one, deliver and report what is stuck. ` +
     "It returns the model the step will actually use, the unproven candidate ids, the step's timeout and the next action. " +
     "An id that has not answered on the live gateway cannot run a turn, so it stays a candidate.",
   inputSchema: z.object({ step: z.enum(LOOP_STEPS) }),
@@ -54,7 +55,7 @@ export default defineTool({
           : step === "build"
             ? "Create or edit the real files now with write_file, edit_file or bash. After the files exist, call loop_step run."
             : step === "fix"
-              ? "Fix the cause now with edit_file, write_file or bash, rerun the failing test with bash, then call loop_step test or deliver. Stop after eight fix loops and report what is stuck."
+              ? `Fix the cause now with edit_file, write_file or bash, rerun the failing test with bash, then call loop_step test or deliver. Stop after ${MAX_FIX_LOOPS} fix loops and report what is stuck.`
               : step === "run"
                 ? "Run the code with bash now and read the output. After the command has run, call loop_step test."
                 : step === "test"

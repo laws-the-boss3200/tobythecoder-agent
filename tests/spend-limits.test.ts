@@ -129,7 +129,7 @@ test("a tool result whose call was cut is dropped", () => {
   assert.notEqual(trimmed.messages[1]?.role, "tool", "a result with no call before it is invalid");
 });
 
-test("a turn stops at 12 model calls and the error says so", () => {
+test("a turn stops at the model-call cap and the error says so", () => {
   const turnId = "turn-calls";
   resetTurnBudget(turnId);
 
@@ -142,11 +142,11 @@ test("a turn stops at 12 model calls and the error says so", () => {
     (error: unknown) =>
       error instanceof TurnModelCallLimitError &&
       error.message === turnLimitMessage("calls") &&
-      /12 model calls/.test(error.message),
+      error.message.includes(`${TURN_MAX_MODEL_CALLS} model calls`),
   );
 });
 
-test("one turn allows the seven loop steps and refuses the eighth", () => {
+test("one turn allows the full loop with eight fix loops and refuses the next step", () => {
   const turnId = "turn-steps";
   resetTurnBudget(turnId);
 
@@ -159,7 +159,7 @@ test("one turn allows the seven loop steps and refuses the eighth", () => {
   const refused = takeLoopStep(turnId);
   assert.equal(refused.allowed, false);
   assert.equal(refused.limit, TURN_MAX_LOOP_STEPS);
-  assert.match(turnLimitMessage("steps"), /7 loop steps/);
+  assert.ok(turnLimitMessage("steps").includes(`${TURN_MAX_LOOP_STEPS} loop steps`));
   assert.equal(loopStepsTaken(turnId), TURN_MAX_LOOP_STEPS);
 
   // A different turn starts with a full budget.

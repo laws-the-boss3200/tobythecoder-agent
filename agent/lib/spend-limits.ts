@@ -34,11 +34,23 @@ export const HISTORY_MAX_INPUT_TOKENS = 12_000;
 /** No tokenizer is installed, so one token is estimated as four characters. */
 export const CHARS_PER_TOKEN = 4;
 
-/** One user message may cause this many model calls before the turn stops. */
-export const TURN_MAX_MODEL_CALLS = 12;
+/**
+ * One user message may cause this many model calls before the turn stops.
+ * The full loop with eight fix loops uses at most 45 calls (22 loop steps,
+ * each with a routing call and a work call, plus the final reply), so 48
+ * leaves a small margin without letting a turn run away.
+ */
+export const TURN_MAX_MODEL_CALLS = 48;
 
-/** One user message may declare this many loop steps, which is the whole loop. */
-export const TURN_MAX_LOOP_STEPS = 7;
+/**
+ * One user message may declare this many loop steps. The forward loop uses six
+ * (understand, plan, build, run, test, deliver); eight fix loops add up to 16
+ * more (fix, test), for a total of 22.
+ */
+export const TURN_MAX_LOOP_STEPS = 22;
+
+/** One turn may run at most this many fix loops before it must deliver or stop. */
+export const MAX_FIX_LOOPS = 8;
 
 /** A free account may send this many messages per day, counted in UTC. */
 export const FREE_DAILY_MESSAGES = 10;

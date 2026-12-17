@@ -113,3 +113,33 @@ test("build, run, test and fix need real work before the step can move", () => {
   assert.deepEqual(checkLoopStep("fix", { activeStep: "test", workSinceStep: new Set(["bash"]) }), { ok: true });
   assert.deepEqual(checkLoopStep("test", { activeStep: "fix", workSinceStep: new Set(["edit_file"]) }), { ok: true });
 });
+
+test("a turn allows eight fix loops and refuses the ninth", () => {
+  const messages: unknown[] = [
+    stepCall("l1", "understand"),
+    stepResult("l1", { step: "understand" }),
+    stepCall("l2", "plan"),
+    stepResult("l2", { step: "plan" }),
+    stepCall("l3", "build"),
+    stepResult("l3", { step: "build" }),
+    stepCall("l4", "run"),
+    stepResult("l4", { step: "run" }),
+    stepCall("l5", "test"),
+    stepResult("l5", { step: "test" }),
+  ];
+  messages.push(workCall("w0", "bash"));
+  let id = 0;
+  for (let loop = 1; loop <= 8; loop += 1) {
+    assert.equal(checkLoopStep("fix", loopGateFromMessages(messages)).ok, true, `fix loop ${loop} is allowed`);
+    messages.push(stepCall(`f${loop}`, "fix"), stepResult(`f${loop}`, { step: "fix" }), workCall(`w${(id += 1)}`, "edit_file"));
+    assert.equal(checkLoopStep("test", loopGateFromMessages(messages)).ok, true, `retest after fix ${loop} is allowed`);
+    messages.push(stepCall(`t${loop}`, "test"), stepResult(`t${loop}`, { step: "test" }), workCall(`w${(id += 1)}`, "bash"));
+  }
+  const gate = loopGateFromMessages(messages);
+  assert.equal(gate.fixLoops, 8);
+  assert.equal(gate.activeStep, "test");
+  const refused = checkLoopStep("fix", gate);
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.match(refused.message, /8 fix loops/);
+  assert.equal(checkLoopStep("deliver", gate).ok, true, "deliver is still allowed after eight fix loops");
+});

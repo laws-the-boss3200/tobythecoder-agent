@@ -1,4 +1,5 @@
 import type { LoopStep } from "./model-router";
+import { MAX_FIX_LOOPS } from "./spend-limits.ts";
 
 /**
  * How the runtime knows which of the loop's steps it is on. The agent declares
@@ -55,6 +56,8 @@ export type LoopGate = {
   readonly activeStep: LoopStep | null;
   /** Names of the non-loop tools called since that step was declared. */
   readonly workSinceStep: ReadonlySet<string>;
+  /** Accepted fix declarations so far in this turn; at most MAX_FIX_LOOPS. */
+  readonly fixLoops?: number;
 };
 
 /** The only steps allowed after each step. `deliver` is final. */
@@ -107,6 +110,7 @@ export function loopGateFromMessages(messages: readonly unknown[]): LoopGate {
   const pendingLoopCalls = new Map<string, unknown>();
   let activeStep: LoopStep | null = null;
   let work = new Set<string>();
+  let fixLoops = 0;
 
   for (const message of messages) {
     if (!isRecord(message) || !Array.isArray(message.content)) continue;
@@ -134,12 +138,13 @@ export function loopGateFromMessages(messages: readonly unknown[]): LoopGate {
         if (isLoopStep(step)) {
           activeStep = step;
           work = new Set();
+          if (step === "fix") fixLoops += 1;
         }
       }
     }
   }
 
-  return { activeStep, workSinceStep: work };
+  return { activeStep, workSinceStep: work, fixLoops };
 }
 
 export type LoopStepCheck = { readonly ok: true } | { readonly ok: false; readonly message: string };
@@ -180,6 +185,13 @@ export function checkLoopStep(step: LoopStep, gate: LoopGate): LoopStepCheck {
     return {
       ok: false,
       message: `Refused: step "${active}" has not done its work yet, so "${step}" is blocked and the model stays on "${active}". ${gateRule.message}`,
+    };
+  }
+
+  if (step === "fix" && (gate.fixLoops ?? 0) >= MAX_FIX_LOOPS) {
+    return {
+      ok: false,
+      message: `Refused: this turn reached its limit of ${MAX_FIX_LOOPS} fix loops. Call loop_step "deliver" and report what is still failing.`,
     };
   }
 
