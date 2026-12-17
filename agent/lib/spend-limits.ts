@@ -218,20 +218,29 @@ interface TurnBudget {
 const TURN_BUDGET_TTL_MS = 60 * 60 * 1000;
 const budgets = new Map<string, TurnBudget>();
 
-function budgetFor(turnId: string): TurnBudget {
+/**
+ * Turn ids are only unique inside one session (`turn_0` starts every session),
+ * so the session id is part of the budget key. Without it, all sessions on a
+ * warm server shared one budget and turns were cancelled at random.
+ */
+function budgetKey(turnId: string, sessionId?: string | null): string {
+  return sessionId ? `${sessionId}:${turnId}` : turnId;
+}
+
+function budgetFor(key: string): TurnBudget {
   const now = Date.now();
-  for (const [key, budget] of budgets) {
-    if (now - budget.seenAt > TURN_BUDGET_TTL_MS) budgets.delete(key);
+  for (const [entryKey, budget] of budgets) {
+    if (now - budget.seenAt > TURN_BUDGET_TTL_MS) budgets.delete(entryKey);
   }
 
-  const existing = budgets.get(turnId);
+  const existing = budgets.get(key);
   if (existing !== undefined) {
     existing.seenAt = now;
     return existing;
   }
 
   const created: TurnBudget = { calls: 0, seenAt: now, steps: 0 };
-  budgets.set(turnId, created);
+  budgets.set(key, created);
   return created;
 }
 
@@ -240,18 +249,24 @@ function budgetFor(turnId: string): TurnBudget {
  * past TURN_MAX_MODEL_CALLS. A turn with no id (the gateway probe) is not
  * counted.
  */
-export function beginTurnModelCall(turnId: string | null | undefined): number {
+export function beginTurnModelCall(
+  turnId: string | null | undefined,
+  sessionId?: string | null,
+): number {
   if (turnId === null || turnId === undefined) return 1;
 
-  const budget = budgetFor(turnId);
+  const budget = budgetFor(budgetKey(turnId, sessionId));
   budget.calls += 1;
   if (budget.calls > TURN_MAX_MODEL_CALLS) throw new TurnModelCallLimitError();
   return budget.calls;
 }
 
 /** Counts one model request for the eve hook, which cannot throw to stop a turn. */
-export function noteTurnModelRequest(turnId: string): number {
-  const budget = budgetFor(turnId);
+export function noteTurnModelRequest(
+  turnId: string,
+  sessionId?: string | null,
+): number {
+  const budget = budgetFor(budgetKey(turnId, sessionId));
   budget.calls += 1;
   return budget.calls;
 }
@@ -267,12 +282,15 @@ export interface LoopStepTake {
  * the eighth is refused with the clear message, so the turn stops instead of
  * walking the loop again.
  */
-export function takeLoopStep(turnId: string | null | undefined): LoopStepTake {
+export function takeLoopStep(
+  turnId: string | null | undefined,
+  sessionId?: string | null,
+): LoopStepTake {
   if (turnId === null || turnId === undefined) {
     return { allowed: true, count: 1, limit: TURN_MAX_LOOP_STEPS };
   }
 
-  const budget = budgetFor(turnId);
+  const budget = budgetFor(budgetKey(turnId, sessionId));
   if (budget.steps >= TURN_MAX_LOOP_STEPS) {
     return { allowed: false, count: budget.steps, limit: TURN_MAX_LOOP_STEPS };
   }
@@ -282,22 +300,28 @@ export function takeLoopStep(turnId: string | null | undefined): LoopStepTake {
 }
 
 /** How many loop steps this turn has taken. */
-export function loopStepsTaken(turnId: string | null | undefined): number {
+export function loopStepsTaken(
+  turnId: string | null | undefined,
+  sessionId?: string | null,
+): number {
   if (turnId === null || turnId === undefined) return 0;
-  return budgets.get(turnId)?.steps ?? 0;
+  return budgets.get(budgetKey(turnId, sessionId))?.steps ?? 0;
 }
 
 /** How many model calls this turn has begun. */
-export function modelCallsTaken(turnId: string | null | undefined): number {
+export function modelCallsTaken(
+  turnId: string | null | undefined,
+  sessionId?: string | null,
+): number {
   if (turnId === null || turnId === undefined) return 0;
-  return budgets.get(turnId)?.calls ?? 0;
+  return budgets.get(budgetKey(turnId, sessionId))?.calls ?? 0;
 }
 
 /** Forgets one turn's budget, or every budget when called with no id. Tests use this. */
-export function resetTurnBudget(turnId?: string | null): void {
+export function resetTurnBudget(turnId?: string | null, sessionId?: string | null): void {
   if (turnId === null || turnId === undefined) {
     budgets.clear();
     return;
   }
-  budgets.delete(turnId);
+  budgets.delete(budgetKey(turnId, sessionId));
 }

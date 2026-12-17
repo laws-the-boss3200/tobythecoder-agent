@@ -31,7 +31,7 @@ export default defineTool({
       };
     }
 
-    const take = takeLoopStep(ctx.session.turn.id);
+    const take = takeLoopStep(ctx.session.turn.id, ctx.session.id);
     if (!take.allowed) {
       // No route change, no new model: the turn is over its step budget.
       return {

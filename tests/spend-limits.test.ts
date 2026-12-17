@@ -311,3 +311,21 @@ test("the daily cap is 10 for free and a number on every paid tier", () => {
     assert.equal(dailyMessageLimitForPlan(plan.name.toLowerCase()), plan.dailyMessages);
   }
 });
+
+test("two sessions with the same turn id do not share a budget", () => {
+  resetTurnBudget();
+
+  for (let call = 1; call <= TURN_MAX_MODEL_CALLS; call += 1) {
+    assert.equal(beginTurnModelCall("turn_0", "session-a"), call);
+  }
+  assert.equal(beginTurnModelCall("turn_0", "session-b"), 1, "a new session with turn_0 starts at call one");
+
+  for (let step = 1; step <= TURN_MAX_LOOP_STEPS; step += 1) {
+    assert.equal(takeLoopStep("turn_0", "session-a").allowed, true);
+  }
+  assert.equal(takeLoopStep("turn_0", "session-a").allowed, false);
+  assert.equal(loopStepsTaken("turn_0", "session-b"), 0);
+  assert.equal(takeLoopStep("turn_0", "session-b").allowed, true);
+
+  resetTurnBudget();
+});

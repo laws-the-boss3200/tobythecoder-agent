@@ -23,9 +23,9 @@ export default defineHook({
       if (turnId === undefined) return;
 
       // The chat answer's model call logs a Groq fallback once for its turn.
-      beginGroqTurn(turnId);
+      beginGroqTurn(`${ctx.session.id}:${turnId}`);
 
-      if (noteTurnModelRequest(turnId) > TURN_MAX_MODEL_CALLS) {
+      if (noteTurnModelRequest(turnId, ctx.session.id) > TURN_MAX_MODEL_CALLS) {
         ctx.cancel(turnLimitMessage("calls"));
       }
     },
