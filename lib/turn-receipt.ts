@@ -129,13 +129,15 @@ export function draftReceipt(
   let passed = 0;
   let failed = 0;
   for (const call of ordered) {
-    if (!TEST_CALL.test(`${call.name} ${call.label}`)) continue;
+    // Trust real pass/fail totals from any command's output, even when the
+    // tool label is just "Bash" and does not name the test runner.
     const counts = countTests(call.output ?? "");
     if (counts.passed > 0 || counts.failed > 0) {
       passed += counts.passed;
       failed += counts.failed;
       continue;
     }
+    if (!TEST_CALL.test(`${call.name} ${call.label}`)) continue;
     // A test command that died before printing totals is still a failed run.
     if (call.state === "failed" || call.error !== undefined) failed += 1;
   }
