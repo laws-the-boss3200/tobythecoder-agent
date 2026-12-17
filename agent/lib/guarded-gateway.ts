@@ -1,7 +1,6 @@
 import { createGateway, wrapLanguageModel } from "ai";
 
 import { GROQ_CHAT_MODEL_ID, groqChatModel } from "./groq-chat.ts";
-import { requestyIsConfigured, requestyModel } from "./requesty.ts";
 import { CHEAP_MODEL, applyCallLimits, maxOutputTokensForModel, type ModelCallOptions } from "./spend-limits.ts";
 
 /**
@@ -22,10 +21,9 @@ import { CHEAP_MODEL, applyCallLimits, maxOutputTokensForModel, type ModelCallOp
  *    call never leaves without a maxOutputTokens value, and its prompt is
  *    trimmed to the history budget.
  *
- * Work-step calls run on Requesty when REQUESTY_API_KEY is set: the router is
- * the main provider and the gateway is the backup behind it, so one failed
- * router call does not end the turn (agent/lib/requesty.ts). The cheap model
- * (chat fallback, understand, run) always goes straight to the AI Gateway.
+ * Every loop-step model goes straight to the AI Gateway. The Requesty router
+ * mis-routed one call to a different task and later rejected a stored reasoning
+ * item, so no turn depends on it. The cheap model still keeps its own cap.
  */
 
 /** The part of an AI SDK provider this module needs. */
@@ -56,15 +54,6 @@ function gatewayModel(base: ProviderLike, id: string) {
 }
 
 /**
- * One loop-step model: the router first, the gateway behind it. The router gets
- * the id it serves and applies the limits itself; the gateway keeps the id the
- * routes name and arrives already capped, so the fallback is one call either way.
- */
-function routedModel(base: ProviderLike, id: string) {
-  return requestyModel(id, { fallback: () => gatewayModel(base, id) as never }) as never;
-}
-
-/**
  * A gateway provider whose every model applies the output cap and the history
  * cap, and whose chat id is served by Groq. `base` is the real gateway in
  * production; tests pass a fake one so the gateway they see is the options this
@@ -80,11 +69,9 @@ export function guardedProvider<T extends ProviderLike>(base: T) {
         return groqChatModel({ fallback: () => gatewayModel(base, CHEAP_MODEL) as never }) as never;
       }
 
-      // The cheap model goes straight to the gateway: when the router mis-routed
-      // this id it answered a different task, so this step never uses the router.
-      if (id === CHEAP_MODEL) return gatewayModel(base, id);
-
-      return requestyIsConfigured() ? (routedModel(base, id) as never) : gatewayModel(base, id);
+      // Every loop-step model goes straight to the gateway, capped by the
+      // wrapper, so every step runs on the id the route names.
+      return gatewayModel(base, id);
     },
   };
 }

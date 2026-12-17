@@ -329,3 +329,19 @@ test("two sessions with the same turn id do not share a budget", () => {
 
   resetTurnBudget();
 });
+
+test("work-step models stay on the gateway even when a router key is set", async () => {
+  const previous = process.env.REQUESTY_API_KEY;
+  process.env.REQUESTY_API_KEY = "router-key";
+  try {
+    const gateway = fakeGatewayProvider();
+    const work = gateway.provider.languageModel("openai/gpt-5.1-codex") as unknown as ModelForStream;
+    await work.doGenerate({ prompt: [{ role: "user", content: "fix it" }] });
+    assert.equal(gateway.calls.length, 1);
+    assert.equal(gateway.calls[0]?.modelId, "openai/gpt-5.1-codex");
+    assert.equal(gateway.calls[0]?.maxOutputTokens, WORK_MAX_OUTPUT_TOKENS);
+  } finally {
+    if (previous === undefined) delete process.env.REQUESTY_API_KEY;
+    else process.env.REQUESTY_API_KEY = previous;
+  }
+});
