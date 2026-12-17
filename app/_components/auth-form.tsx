@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 import {
+  isEmailAddress,
   nameFromEmail,
   passwordLengthError,
   signInErrorMessage,
@@ -33,6 +34,10 @@ export function AuthForm({ googleEnabled, mode }: { googleEnabled: boolean; mode
     const address = email.trim().toLowerCase();
     if (!address) {
       setError("Enter your email address.");
+      return;
+    }
+    if (!isEmailAddress(address)) {
+      setError("Enter a valid email address.");
       return;
     }
     const passwordError = passwordLengthError(password);

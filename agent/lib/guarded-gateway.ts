@@ -46,10 +46,10 @@ function capMiddleware(modelId: string) {
 }
 
 /** One gateway model with the spend limits applied to every call. */
-function gatewayModel(base: ProviderLike, id: string) {
+function gatewayModel(base: ProviderLike, id: string, capId: string = id) {
   return wrapLanguageModel({
     model: base.languageModel(id) as never,
-    middleware: capMiddleware(id) as never,
+    middleware: capMiddleware(capId) as never,
   });
 }
 
@@ -70,8 +70,9 @@ export function isRateLimitError(error: unknown): boolean {
 
 /**
  * A model that tries the cheap gateway model when the routed model is rate
- * limited. The routed model's cap middleware has already run, so the fallback
- * receives the same trimmed prompt and maxOutputTokens.
+ * limited. The fallback gets the same wrapped, trimmed prompt and work cap as
+ * the routed model, because a raw gateway call with the caller's v4 options
+ * loses the tool history.
  */
 function withRateLimitFallback(base: ProviderLike, id: string) {
   const primary = gatewayModel(base, id) as unknown as {
@@ -85,9 +86,7 @@ function withRateLimitFallback(base: ProviderLike, id: string) {
   };
   let fallbackModel: Fallback | undefined;
   const fallback = () =>
-    (fallbackModel ??= base.languageModel(fallbackId) as unknown as Fallback);
-  const limited = (options: unknown) =>
-    applyCallLimits(options as ModelCallOptions, null, maxOutputTokensForModel(id));
+    (fallbackModel ??= gatewayModel(base, fallbackId, id) as unknown as Fallback);
 
   return new Proxy(primary as unknown as object, {
     get(target, property, receiver) {
@@ -96,7 +95,7 @@ function withRateLimitFallback(base: ProviderLike, id: string) {
           try {
             return await primary.doGenerate(options);
           } catch (error) {
-            if (isRateLimitError(error)) return fallback().doGenerate(limited(options));
+            if (isRateLimitError(error)) return fallback().doGenerate(options);
             throw error;
           }
         };
@@ -106,7 +105,7 @@ function withRateLimitFallback(base: ProviderLike, id: string) {
           try {
             return await primary.doStream(options);
           } catch (error) {
-            if (isRateLimitError(error)) return fallback().doStream(limited(options));
+            if (isRateLimitError(error)) return fallback().doStream(options);
             throw error;
           }
         };
