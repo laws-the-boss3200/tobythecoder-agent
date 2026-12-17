@@ -53,6 +53,70 @@ function gatewayModel(base: ProviderLike, id: string) {
   });
 }
 
+/** True when the model provider refused the call for going over a rate limit. */
+export function isRateLimitError(error: unknown): boolean {
+  if (error === null || typeof error !== "object") return false;
+  const value = error as {
+    cause?: unknown;
+    message?: unknown;
+    name?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+  };
+  if (value.status === 429 || value.statusCode === 429) return true;
+  if (/rate.?limit/i.test(`${String(value.name ?? "")} ${String(value.message ?? "")}`)) return true;
+  return value.cause === undefined ? false : isRateLimitError(value.cause);
+}
+
+/**
+ * A model that tries the cheap gateway model when the routed model is rate
+ * limited. The routed model's cap middleware has already run, so the fallback
+ * receives the same trimmed prompt and maxOutputTokens.
+ */
+function withRateLimitFallback(base: ProviderLike, id: string) {
+  const primary = gatewayModel(base, id) as unknown as {
+    doGenerate(options: unknown): Promise<unknown>;
+    doStream(options: unknown): Promise<unknown>;
+  };
+  const fallbackId = id === CHEAP_MODEL ? "openai/gpt-5.1-thinking" : CHEAP_MODEL;
+  type Fallback = {
+    doGenerate(options: unknown): Promise<unknown>;
+    doStream(options: unknown): Promise<unknown>;
+  };
+  let fallbackModel: Fallback | undefined;
+  const fallback = () =>
+    (fallbackModel ??= base.languageModel(fallbackId) as unknown as Fallback);
+  const limited = (options: unknown) =>
+    applyCallLimits(options as ModelCallOptions, null, maxOutputTokensForModel(id));
+
+  return new Proxy(primary as unknown as object, {
+    get(target, property, receiver) {
+      if (property === "doGenerate") {
+        return async (options: unknown) => {
+          try {
+            return await primary.doGenerate(options);
+          } catch (error) {
+            if (isRateLimitError(error)) return fallback().doGenerate(limited(options));
+            throw error;
+          }
+        };
+      }
+      if (property === "doStream") {
+        return async (options: unknown) => {
+          try {
+            return await primary.doStream(options);
+          } catch (error) {
+            if (isRateLimitError(error)) return fallback().doStream(limited(options));
+            throw error;
+          }
+        };
+      }
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 /**
  * A gateway provider whose every model applies the output cap and the history
  * cap, and whose chat id is served by Groq. `base` is the real gateway in
@@ -70,8 +134,9 @@ export function guardedProvider<T extends ProviderLike>(base: T) {
       }
 
       // Every loop-step model goes straight to the gateway, capped by the
-      // wrapper, so every step runs on the id the route names.
-      return gatewayModel(base, id);
+      // wrapper, so every step runs on the id the route names. If that model
+      // is out of rate limit, the cheap model answers the same call.
+      return withRateLimitFallback(base, id) as never;
     },
   };
 }

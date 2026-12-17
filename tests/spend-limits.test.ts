@@ -345,3 +345,52 @@ test("work-step models stay on the gateway even when a router key is set", async
     else process.env.REQUESTY_API_KEY = previous;
   }
 });
+
+test("a rate-limited work model falls back to the cheap gateway model", async () => {
+  const seen: { modelId: string; maxOutputTokens?: number }[] = [];
+  const provider = {
+    languageModel(id: string) {
+      if (id === "openai/gpt-5.1-codex") {
+        return {
+          modelId: id,
+          provider: "gateway",
+          specificationVersion: "v4",
+          supportedUrls: {},
+          doGenerate: async () => {
+            throw Object.assign(new Error("Rate limit exceeded for openai/gpt-5.1-codex"), {
+              name: "GatewayRateLimitError",
+              statusCode: 429,
+            });
+          },
+          doStream: async () => {
+            throw Object.assign(new Error("Rate limit exceeded for openai/gpt-5.1-codex"), {
+              name: "GatewayRateLimitError",
+              statusCode: 429,
+            });
+          },
+        };
+      }
+      return {
+        modelId: id,
+        provider: "gateway",
+        specificationVersion: "v4",
+        supportedUrls: {},
+        doGenerate: async (options: { maxOutputTokens?: number }) => {
+          seen.push({ modelId: id, maxOutputTokens: options.maxOutputTokens });
+          return { content: [{ type: "text", text: "ready" }], finishReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 }, warnings: [] };
+        },
+        doStream: async (options: { maxOutputTokens?: number }) => {
+          seen.push({ modelId: id, maxOutputTokens: options.maxOutputTokens });
+          return { stream: new ReadableStream({ start(controller) { controller.close(); } }) };
+        },
+      };
+    },
+  };
+  const guarded = guardedProvider(provider);
+  const model = guarded.languageModel("openai/gpt-5.1-codex") as unknown as ModelForStream;
+  const result = await model.doStream({ prompt: [{ role: "user", content: "write it" }] });
+
+  assert.ok(result !== undefined);
+  assert.equal(seen[0]?.modelId, CHEAP_MODEL);
+  assert.equal(seen[0]?.maxOutputTokens, WORK_MAX_OUTPUT_TOKENS);
+});
