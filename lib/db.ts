@@ -8,6 +8,7 @@ import { CHAT_MESSAGES_SQL } from "../db/chat-messages-schema.ts";
 import { ENGAGEMENT_SQL } from "../db/engagement-schema.ts";
 import type { ChatAttachmentView } from "./chat-attachment.ts";
 import { SCHEMA_SQL, SCHEMA_TABLES } from "../db/schema.ts";
+import { WORKSPACE_FILES_SQL } from "../db/workspace-files-schema.ts";
 import { SUPABASE_CA_CERTS } from "../db/supabase-ca.ts";
 import * as httpDatabase from "./db-http.ts";
 
@@ -1333,4 +1334,174 @@ export async function listChatSessions(
     id: row.id,
     title: row.title,
   }));
+}
+
+/** One text file Toby wrote in a chat workspace. */
+export type WorkspaceFileRecord = {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly sessionTitle?: string;
+  readonly filePath: string;
+  readonly sizeBytes: number;
+  readonly updatedAt: string;
+};
+
+export type WorkspaceFileContent = {
+  readonly content: string;
+  readonly filePath: string;
+  readonly updatedAt: string;
+};
+
+const WORKSPACE_FILE_MAX_BYTES = 512 * 1024;
+let workspaceFilesReady: Promise<void> | undefined;
+
+function workspaceFilesAvailable(): boolean {
+  return Boolean(process.env.DATABASE_URL) && !httpDatabase.prefersHttpDatabase();
+}
+
+function ensureWorkspaceFilesSchema(): Promise<void> {
+  workspaceFilesReady ??= getPool()
+    .query(WORKSPACE_FILES_SQL)
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      workspaceFilesReady = undefined;
+      throw error;
+    });
+  return workspaceFilesReady;
+}
+
+/** A relative workspace path, without the sandbox root or a leading slash. */
+export function cleanWorkspaceFilePath(filePath: string): string {
+  const cleaned = filePath
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\/workspace\//, "")
+    .replace(/^\.?\//, "")
+    .replace(/\/+/g, "/");
+  return cleaned.length > 0 ? cleaned.slice(0, 400) : "file";
+}
+
+/** Saves or replaces one text file for a chat session. Returns false when skipped. */
+export async function saveWorkspaceFile(input: {
+  readonly content: string;
+  readonly filePath: string;
+  readonly sessionId: string;
+}): Promise<boolean> {
+  if (!workspaceFilesAvailable() || input.sessionId.length === 0) return false;
+  const sizeBytes = new TextEncoder().encode(input.content).length;
+  if (sizeBytes > WORKSPACE_FILE_MAX_BYTES) return false;
+  await ensureWorkspaceFilesSchema();
+  const filePath = cleanWorkspaceFilePath(input.filePath);
+  await getPool().query(
+    `insert into workspace_files (id, session_id, file_path, content, size_bytes)
+     values ($1, $2, $3, $4, $5)
+     on conflict (session_id, file_path) do update
+     set content = excluded.content, size_bytes = excluded.size_bytes, updated_at = now()`,
+    [randomUUID(), input.sessionId, filePath, input.content, sizeBytes],
+  );
+  return true;
+}
+
+/** Lists the workspace files saved for one session, sorted by path. */
+export async function listWorkspaceFiles(sessionId: string): Promise<WorkspaceFileRecord[]> {
+  if (!workspaceFilesAvailable()) return [];
+  try {
+    await ensureWorkspaceFilesSchema();
+    const { rows } = await getPool().query<{
+      id: string;
+      session_id: string;
+      file_path: string;
+      size_bytes: number;
+      updated_at: Date;
+    }>(
+      `select id, session_id, file_path, size_bytes, updated_at
+       from workspace_files where session_id = $1 order by file_path limit 100`,
+      [sessionId],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      sessionId: row.session_id,
+      filePath: row.file_path,
+      sizeBytes: row.size_bytes,
+      updatedAt: new Date(row.updated_at).toISOString(),
+    }));
+  } catch (error) {
+    console.warn("[workspace-files] Could not list files", { error: (error as Error | undefined)?.message });
+    return [];
+  }
+}
+
+/** Lists every saved workspace file for one account, newest first. */
+export async function listUserWorkspaceFiles(
+  userEmail: string | null,
+  limit = 100,
+): Promise<WorkspaceFileRecord[]> {
+  if (!workspaceFilesAvailable() || userEmail === null) return [];
+  try {
+    await ensureWorkspaceFilesSchema();
+    const { rows } = await getPool().query<{
+      id: string;
+      session_id: string;
+      session_title: string | null;
+      file_path: string;
+      size_bytes: number;
+      updated_at: Date;
+    }>(
+      `select w.id, w.session_id, s.title as session_title, w.file_path, w.size_bytes, w.updated_at
+       from workspace_files w
+       join chat_sessions s on s.id = w.session_id
+       where s.user_email = $1
+       order by w.updated_at desc, w.file_path asc
+       limit $2`,
+      [userEmail, Math.min(Math.max(limit, 1), 200)],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      sessionId: row.session_id,
+      sessionTitle: row.session_title ?? "Chat",
+      filePath: row.file_path,
+      sizeBytes: row.size_bytes,
+      updatedAt: new Date(row.updated_at).toISOString(),
+    }));
+  } catch (error) {
+    console.warn("[workspace-files] Could not list account files", {
+      error: (error as Error | undefined)?.message,
+    });
+    return [];
+  }
+}
+
+/** Reads one saved workspace file, only when it belongs to the caller's session. */
+export async function getWorkspaceFileForUser(
+  fileId: string,
+  userEmail: string | null,
+): Promise<({ readonly sessionId: string } & WorkspaceFileContent) | null> {
+  if (!workspaceFilesAvailable() || userEmail === null) return null;
+  try {
+    await ensureWorkspaceFilesSchema();
+    const { rows } = await getPool().query<{
+      content: string;
+      file_path: string;
+      session_id: string;
+      updated_at: Date;
+    }>(
+      `select w.content, w.file_path, w.session_id, w.updated_at
+       from workspace_files w
+       join chat_sessions s on s.id = w.session_id
+       where w.id = $1 and s.user_email = $2
+       limit 1`,
+      [fileId, userEmail],
+    );
+    const row = rows[0];
+    if (row === undefined) return null;
+    return {
+      content: row.content,
+      filePath: row.file_path,
+      sessionId: row.session_id,
+      updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  } catch (error) {
+    console.warn("[workspace-files] Could not read file", { error: (error as Error | undefined)?.message });
+    return null;
+  }
 }

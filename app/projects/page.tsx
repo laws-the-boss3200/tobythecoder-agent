@@ -13,8 +13,10 @@ import {
   listChatSessions,
   listUserAttachments,
   listUserTasks,
+  listUserWorkspaceFiles,
   type UserAttachmentRecord,
   type UserTaskRecord,
+  type WorkspaceFileRecord,
 } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -46,19 +48,22 @@ export default async function ProjectsPage() {
   let sessions: ChatSession[] = [];
   let tasks: UserTaskRecord[] = [];
   let attachments: UserAttachmentRecord[] = [];
+  let workspaceFiles: WorkspaceFileRecord[] = [];
   let usedToday = 0;
 
   if (databaseReady) {
     try {
-      const [nextSessions, nextTasks, nextAttachments, usage] = await Promise.all([
+      const [nextSessions, nextTasks, nextAttachments, nextWorkspaceFiles, usage] = await Promise.all([
         listChatSessions(email, 25),
         listUserTasks(email, 25),
         listUserAttachments(email, 100),
+        listUserWorkspaceFiles(email, 100),
         getDailyChatUsage(email),
       ]);
       sessions = nextSessions;
       tasks = nextTasks;
       attachments = nextAttachments;
+      workspaceFiles = nextWorkspaceFiles;
       usedToday = usage.used;
     } catch {
       loadError = "Your project history could not be loaded. Try again in a minute.";
@@ -218,6 +223,60 @@ export default async function ProjectsPage() {
                     </div>
                   </li>
                 ))}
+              </ul>
+            )}
+          </section>
+
+          <section aria-labelledby="workspace-files-title" className="mt-10">
+            <h2
+              className="text-xl font-semibold tracking-tight text-white sm:text-2xl"
+              id="workspace-files-title"
+            >
+              Workspace files
+            </h2>
+            {workspaceFiles.length === 0 ? (
+              <p className={`mt-4 text-sm leading-6 text-white ${cardClass}`}>
+                No workspace file saved yet. Files Toby writes in a chat appear here to view or
+                download.
+              </p>
+            ) : (
+              <ul className={`mt-4 flex flex-col divide-y divide-white/10 ${cardClass.replace("p-5", "p-0")}`}>
+                {workspaceFiles.map((file) => {
+                  const viewPath = `/api/workspace-files/${encodeURIComponent(file.id)}`;
+                  return (
+                    <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" key={file.id}>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-white">{file.filePath}</p>
+                        <p className="text-xs text-white/85">
+                          {formatAttachmentBytes(file.sizeBytes)} · {formatWhen(file.updatedAt)} · from{" "}
+                          <Link
+                            className="underline underline-offset-4"
+                            href={`/s/${encodeURIComponent(file.sessionId)}`}
+                          >
+                            {file.sessionTitle ?? "Chat"}
+                          </Link>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-3 text-sm">
+                        <a
+                          className="underline underline-offset-4"
+                          href={viewPath}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          View
+                        </a>
+                        <a
+                          className="underline decoration-[color:var(--brand-gold)]/60 underline-offset-4 hover:decoration-[color:var(--brand-gold)]"
+                          download={file.filePath.split("/").pop()}
+                          href={`${viewPath}?download=1`}
+                        >
+                          Download
+                        </a>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
