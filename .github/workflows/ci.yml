@@ -1,8 +1,10 @@
 name: CI
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,15 +15,15 @@ concurrency:
 
 jobs:
   check:
-    name: Typecheck and tests
+    name: Typecheck, test and build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+      - name: Enable corepack
+        run: corepack enable
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -30,10 +32,18 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: corepack pnpm install --frozen-lockfile
 
       - name: Typecheck
-        run: pnpm typecheck
+        run: corepack pnpm typecheck
 
       - name: Run the test suite
-        run: pnpm test
+        run: corepack pnpm test
+
+      - name: Build
+        env:
+          # Build-only placeholders. The build imports the auth module and needs
+          # these names set; production reads the real values from Vercel.
+          BETTER_AUTH_SECRET: ci-build-placeholder-not-a-real-secret
+          VERCEL_URL: www.tobythecoder.space
+        run: corepack pnpm build
