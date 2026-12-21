@@ -30,6 +30,7 @@ export const Conversation = ({
       (context) => (
         <>
           {children(context)}
+          <ConversationResizeKeeper />
           {scrollRestorationKey === undefined ? null : (
             <ConversationScrollRestoration storageKey={scrollRestorationKey} />
           )}
@@ -38,6 +39,7 @@ export const Conversation = ({
     ) : (
       <>
         {children}
+        <ConversationResizeKeeper />
         {scrollRestorationKey === undefined ? null : (
           <ConversationScrollRestoration storageKey={scrollRestorationKey} />
         )}
@@ -45,6 +47,29 @@ export const Conversation = ({
     )}
   </StickToBottom>
 );
+
+/**
+ * Keeps the newest message clear of the composer when the composer grows or
+ * shrinks (a multi-line draft, an error line, the timer) while the reader is
+ * at the bottom. A reader who scrolled up stays where they are.
+ */
+function ConversationResizeKeeper() {
+  const { scrollRef, scrollToBottom, state } = useStickToBottomContext();
+
+  useEffect(() => {
+    const scrollElement = scrollRef.current;
+    if (scrollElement === null) return;
+    const observer = new ResizeObserver(() => {
+      if (state.isAtBottom || state.isNearBottom) {
+        scrollToBottom({ animation: "instant" });
+      }
+    });
+    observer.observe(scrollElement);
+    return () => observer.disconnect();
+  }, [scrollRef, scrollToBottom, state]);
+
+  return null;
+}
 
 function ConversationScrollRestoration({ storageKey }: { readonly storageKey: string }) {
   const { scrollRef, scrollToBottom, state } = useStickToBottomContext();

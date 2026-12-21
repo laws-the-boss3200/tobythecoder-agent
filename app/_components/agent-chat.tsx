@@ -722,7 +722,12 @@ export function AgentChat({
   return (
     <main className="relative min-h-dvh overflow-hidden bg-transparent text-foreground">
       <ElectrifiedBackground />
-      <div className="relative z-10 flex min-h-dvh flex-col">
+      <div
+        className={cn(
+          "relative z-10 flex flex-col",
+          showConversationLayout ? "h-dvh overflow-hidden" : "min-h-dvh",
+        )}
+      >
         {showConversationLayout ? (
           <ChatHeader canStartNewChat={activeSessionId !== undefined} />
         ) : null}
@@ -738,8 +743,8 @@ export function AgentChat({
                 : `eve:web-chat-scroll:${activeSessionId}`
             }
           >
-            <ConversationTopFade className="top-16" />
-            <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-24 pb-48 sm:px-6">
+            <ConversationTopFade />
+            <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-8 sm:px-6">
               {chatHistoryEnabled && sessionless && isEmpty && !isResuming ? (
                 <RecentSessions />
               ) : null}
@@ -790,7 +795,7 @@ export function AgentChat({
           className={cn(
             "mx-auto w-full px-4 sm:px-6",
             showConversationLayout
-              ? "fixed bottom-0 left-1/2 z-20 max-w-3xl -translate-x-1/2 pb-6"
+              ? "relative z-20 max-w-3xl shrink-0 pt-16 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pt-[5.5rem] lg:pt-0"
               : "flex max-w-4xl flex-1 flex-col items-center justify-center gap-3 pb-4 pt-8 sm:gap-10 sm:pb-[12vh] sm:pt-24",
           )}
         >
@@ -1033,7 +1038,7 @@ function ErrorMessage({ message }: { readonly message: string }) {
 
 function ChatHeader({ canStartNewChat }: { readonly canStartNewChat: boolean }) {
   return (
-    <header className="pointer-events-none fixed top-0 right-0 left-0 z-30 h-16">
+    <header className="relative z-30 h-16 shrink-0">
       <div className="relative mx-auto flex h-full w-full max-w-4xl items-center justify-center border-b border-white/10 bg-[#07040ccc] px-24 backdrop-blur-2xl">
         <span className="truncate section-label text-sm uppercase tracking-[0.4em]">
           {AGENT_NAME}
