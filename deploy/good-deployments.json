@@ -1,0 +1,17 @@
+{
+  "updatedAt": "2026-12-21T15:23:00.000Z",
+  "good": [
+    {
+      "deploymentId": "dpl_CCF5jch3eUQN152JySgnX97DTRiP",
+      "sha": "0376834e863289fddf8671520349dcf0b5b42988",
+      "url": "https://tobythecoder-qo23lw6bz-cephaura.vercel.app",
+      "verifiedAt": "2026-12-21T15:23:00.000Z"
+    },
+    {
+      "deploymentId": "dpl_JCq49Y7DfRfpiQmmywq21D3wAFxQ",
+      "sha": "035691315f934e49c6af08407d2f9567e06c65e5",
+      "url": "https://tobythecoder-empaezdgz-cephaura.vercel.app",
+      "verifiedAt": "2026-12-21T14:24:00.000Z"
+    }
+  ]
+}
