@@ -621,3 +621,64 @@ textarea {
     opacity: 0.5;
   }
 }
+
+/*
+ * The hero terminal: seven loop steps, one lit at a time, on a 4.9 second
+ * cycle (0.7 seconds per step). Steps keep their text at every point; only
+ * the marker and brightness move. Reduced motion shows every step steady.
+ */
+@keyframes hero-loop-tick {
+  0%,
+  100% {
+    background-color: rgba(255, 255, 255, 0.02);
+    color: rgba(255, 255, 255, 0.6);
+  }
+  1.4%,
+  12.8% {
+    background-color: rgba(207, 181, 59, 0.14);
+    color: #ffffff;
+  }
+  14.2% {
+    background-color: rgba(255, 255, 255, 0.02);
+    color: rgba(255, 255, 255, 0.6);
+  }
+}
+
+@keyframes hero-loop-dot {
+  0%,
+  100% {
+    background-color: rgba(255, 255, 255, 0.25);
+    box-shadow: none;
+  }
+  1.4%,
+  12.8% {
+    background-color: #cfb53b;
+    box-shadow: 0 0 12px rgba(207, 181, 59, 0.9);
+  }
+  14.2% {
+    background-color: rgba(255, 255, 255, 0.25);
+    box-shadow: none;
+  }
+}
+
+.hero-loop-step {
+  animation: hero-loop-tick 4.9s linear infinite;
+  animation-delay: calc(var(--hero-step, 0) * -0.7s);
+}
+
+.hero-loop-dot {
+  animation: hero-loop-dot 4.9s linear infinite;
+  animation-delay: calc(var(--hero-step, 0) * -0.7s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-loop-step {
+    animation: none;
+    background-color: rgba(255, 255, 255, 0.02);
+    color: #ffffff;
+  }
+
+  .hero-loop-dot {
+    animation: none;
+  }
+}

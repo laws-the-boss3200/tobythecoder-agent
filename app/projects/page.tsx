@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ElectrifiedBackground } from "@/app/_components/electrified-background";
 import { SiteFooter, SiteHeader } from "@/app/_components/site-chrome";
-import { BETA_DAILY_MESSAGES } from "@/lib/marketing";
+import { FREE_DAILY_MESSAGES } from "@/agent/lib/spend-limits";
 import { auth } from "@/lib/auth";
 import { formatAttachmentBytes } from "@/lib/chat-attachment";
 import {
@@ -116,20 +116,20 @@ export default async function ProjectsPage() {
               Today&apos;s usage
             </h2>
             <p className="mt-2 text-sm leading-6 text-white">
-              Free beta: {usedToday.toLocaleString("en-US")} of {BETA_DAILY_MESSAGES} messages used
+              Free plan: {usedToday.toLocaleString("en-US")} of {FREE_DAILY_MESSAGES} messages used
               today. The count resets at midnight UTC.
             </p>
             <div
-              aria-label={`${usedToday} of ${BETA_DAILY_MESSAGES} messages used today`}
-              aria-valuemax={BETA_DAILY_MESSAGES}
+              aria-label={`${usedToday} of ${FREE_DAILY_MESSAGES} messages used today`}
+              aria-valuemax={FREE_DAILY_MESSAGES}
               aria-valuemin={0}
-              aria-valuenow={Math.min(usedToday, BETA_DAILY_MESSAGES)}
+              aria-valuenow={Math.min(usedToday, FREE_DAILY_MESSAGES)}
               className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10"
               role="progressbar"
             >
               <div
                 className="h-full rounded-full bg-[color:var(--brand-gold)]"
-                style={{ width: `${Math.min(100, (usedToday / BETA_DAILY_MESSAGES) * 100)}%` }}
+                style={{ width: `${Math.min(100, (usedToday / FREE_DAILY_MESSAGES) * 100)}%` }}
               />
             </div>
           </section>

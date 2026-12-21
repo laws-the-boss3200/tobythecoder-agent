@@ -62,10 +62,10 @@ export function MobileNav({ links }: { readonly links: readonly NavLink[] }) {
               </Link>
               <Link
                 className="rounded-full bg-[color:var(--brand-purple)] px-4 py-2.5 text-center text-sm font-medium text-white transition hover:bg-[color:var(--brand-purple)]/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-gold)]"
-                href="/signup"
+                href="/chat"
                 onClick={() => setOpen(false)}
               >
-                Create free account
+                Start a task
               </Link>
             </div>
           </nav>

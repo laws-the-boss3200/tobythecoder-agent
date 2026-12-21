@@ -17,7 +17,7 @@ export function SiteHeader() {
         >
           {PRODUCT_NAME}
         </Link>
-        <nav aria-label="Main" className="hidden items-center gap-4 text-sm lg:flex xl:gap-6">
+        <nav aria-label="Main" className="hidden items-center gap-3 text-sm lg:flex xl:gap-5">
           {NAV_LINKS.map((link) => (
             <Link
               className="text-white transition hover:text-[color:var(--brand-gold)] focus-visible:outline-2 focus-visible:outline-[color:var(--brand-gold)]"
@@ -38,6 +38,12 @@ export function SiteHeader() {
             href="/login"
           >
             Sign in
+          </Link>
+          <Link
+            className="rounded-full bg-[color:var(--brand-purple)] px-4 py-1.5 font-medium text-white transition hover:bg-[color:var(--brand-purple)]/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-gold)]"
+            href="/chat"
+          >
+            Start a task
           </Link>
         </nav>
         <div className="flex items-center gap-2 lg:hidden">
@@ -106,8 +112,8 @@ export function SiteFooter() {
           </nav>
         </div>
         <p className="text-xs leading-5 text-white/85">
-          Free beta: 10 messages per day per account. Paid plans are shown for when billing opens; no
-          card is collected today.
+          {PRODUCT_NAME} — an AI coding agent that tests before it calls it done. Every finished job
+          leaves a proof receipt.
         </p>
       </div>
     </footer>

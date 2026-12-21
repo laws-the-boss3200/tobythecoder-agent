@@ -178,6 +178,23 @@ test("signed-out receipt request renders the receipt with no auth redirect", asy
   assert.ok(html.includes("route gating test event"), "the receipt events must be rendered");
 });
 
+test("the receipt page carries its stored status and counts in metadata and share image", async () => {
+  const page = await fetch(`${baseUrl}/receipts/${SHARE_TOKEN}`, { redirect: "manual" });
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(html, /<title>Verified · 26 passed, 0 failed — Toby the Coder<\/title>/);
+  assert.ok(html.includes("og:title") || html.includes("property=\"og:title\""), "og:title is set");
+  assert.ok(
+    html.includes(`/receipts/${SHARE_TOKEN}/opengraph-image`),
+    "the receipt share image is attached",
+  );
+
+  const image = await fetch(`${baseUrl}/receipts/${SHARE_TOKEN}/opengraph-image`);
+  assert.equal(image.status, 200);
+  assert.match(image.headers.get("content-type") ?? "", /image\/png/);
+  assert.ok((await image.arrayBuffer()).byteLength > 1000, "the share image has pixels");
+});
+
 test("signed-out session request redirects to /login", async () => {
   const response = await fetch(`${baseUrl}/s/${SESSION_ID}`, { redirect: "manual" });
   const location = response.headers.get("location");
@@ -191,12 +208,12 @@ const publicPages: Array<{ readonly href: string; readonly marker: RegExp }> = [
   { href: "/", marker: /Questions, answered/ },
   { href: "/how-it-works", marker: /The loop is the product/ },
   { href: "/repo-mode", marker: /Work where your code already lives/ },
-  { href: "/pricing", marker: /Plans when billing opens/ },
+  { href: "/pricing", marker: /Included with every plan/ },
   { href: "/contact", marker: /Talk to a person/ },
   { href: "/forgot-password", marker: /Password reset email is not set up/ },
   { href: "/reset-password", marker: /Request a new reset link/ },
   { href: "/privacy", marker: /Aggregate page views/ },
-  { href: "/terms", marker: /Free beta and limits/ },
+  { href: "/terms", marker: /Limits/ },
   { href: "/signup", marker: /Create account/ },
 ];
 

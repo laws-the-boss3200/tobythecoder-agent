@@ -847,6 +847,70 @@ export async function getReceiptByToken(token: string): Promise<Receipt | null> 
   };
 }
 
+/**
+ * The newest receipt that was verified by its own test run, for the public
+ * sample on the landing page. The badge and counts come from what the run
+ * stored; nothing is made up and a store that is off or empty returns null.
+ */
+export async function getNewestVerifiedReceipt(): Promise<Receipt | null> {
+  if (httpDatabase.prefersHttpDatabase() || !process.env.DATABASE_URL) return null;
+
+  await ensureSchema();
+  const { rows } = await getPool().query<{
+    duration_seconds: number | null;
+    failed: number;
+    finished_at: Date | null;
+    mode: "build" | "repo";
+    passed: number;
+    pr_url: string | null;
+    preview_url: string | null;
+    prompt: string;
+    retry_count: number;
+    share_token: string;
+    summary: string;
+    task_id: string;
+    verified: boolean;
+  }>(
+    `select t.id as task_id, t.mode, t.prompt, t.preview_url, t.pr_url, t.retry_count,
+            t.finished_at, r.share_token, r.verified, r.summary, r.duration_seconds,
+            coalesce(sum(tr.passed), 0)::int as passed,
+            coalesce(sum(tr.failed), 0)::int as failed
+       from receipts r
+       join tasks t on t.id = r.task_id
+       left join test_runs tr on tr.task_id = t.id
+      where r.verified = true
+      group by t.id, r.share_token, r.verified, r.summary, r.duration_seconds
+     having coalesce(sum(tr.passed), 0) > 0 and coalesce(sum(tr.failed), 0) = 0
+      order by t.finished_at desc nulls last, t.id desc
+      limit 1`,
+  );
+
+  const row = rows[0];
+  if (row === undefined) return null;
+
+  const events = await getPool().query<{ message: string; sequence: number; type: string }>(
+    `select sequence, type, message from task_events where task_id = $1 order by sequence asc limit 20`,
+    [row.task_id],
+  );
+
+  return {
+    durationSeconds: row.duration_seconds,
+    events: events.rows,
+    failed: row.failed,
+    finishedAt: row.finished_at?.toISOString() ?? null,
+    mode: row.mode,
+    passed: row.passed,
+    prUrl: row.pr_url,
+    previewUrl: row.preview_url,
+    prompt: row.prompt,
+    retryCount: row.retry_count,
+    shareToken: row.share_token,
+    summary: row.summary,
+    taskId: row.task_id,
+    verified: row.verified,
+  };
+}
+
 export type BuildTimingRecord = {
   readonly actualSeconds: number;
   readonly cause: string;

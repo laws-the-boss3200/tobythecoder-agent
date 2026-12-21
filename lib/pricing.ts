@@ -12,8 +12,7 @@ export type PricingPlan = {
 };
 
 /** One line under the section title, above the cards. */
-export const PRICING_NOTE =
-  "Free while Toby is in beta. Paid plans start when billing opens — nothing to pay today.";
+export const PRICING_NOTE = "Three plans, monthly or yearly. Yearly billing gives 2 months free.";
 
 /** The plans shown on the marketing page. Every price on the page reads from here. */
 export const PRICING_PLANS: readonly PricingPlan[] = [

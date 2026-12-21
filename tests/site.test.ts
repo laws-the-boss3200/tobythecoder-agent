@@ -32,11 +32,15 @@ import {
   sendEmail,
 } from "../lib/email.ts";
 import {
-  BETA_DAILY_MESSAGES,
+  AUDIENCE_CARDS,
+  CLOSING,
   EDGE_ITEMS,
   FAQ_ITEMS,
-  FREE_BETA_FLAG,
+  HERO,
   LOOP_STEPS,
+  RECEIPT_PROMISES,
+  REPO_MODE_EXAMPLE,
+  REPO_MODE_RULES,
   SANDBOX_LIMITS,
 } from "../lib/marketing.ts";
 import {
@@ -438,8 +442,7 @@ test("GitHub lease broker keeps the base allow-list in both directions", async (
 });
 
 test("marketing copy matches the live limits and the seven-step loop", () => {
-  assert.equal(BETA_DAILY_MESSAGES, FREE_DAILY_MESSAGES);
-  assert.equal(BETA_DAILY_MESSAGES, 10);
+  assert.equal(FREE_DAILY_MESSAGES, 10);
   assert.deepEqual(
     LOOP_STEPS.map((step) => step.title),
     ["Understand", "Plan", "Build", "Run", "Test", "Fix", "Deliver"],
@@ -448,10 +451,9 @@ test("marketing copy matches the live limits and the seven-step loop", () => {
   assert.ok(FAQ_ITEMS.length >= 8);
   assert.ok(FAQ_ITEMS.some((item) => /Does repo mode push to main/.test(item.question)));
   assert.ok(FAQ_ITEMS.some((item) => item.answer.includes("Never")));
-  assert.ok(FREE_BETA_FLAG.includes("10 messages per day"));
-  assert.ok(FREE_BETA_FLAG.includes("No card"));
-  const edge = EDGE_ITEMS.find((item) => item.title === "Proof Receipts");
+  const edge = EDGE_ITEMS.find((item) => item.title === "Proof receipts");
   assert.equal(edge?.status, "Live");
+  assert.equal(EDGE_ITEMS.find((item) => item.title === "Project memory")?.status, "Next");
   assert.equal(SANDBOX_LIMITS.length, 5);
   assert.ok(SANDBOX_LIMITS.some((limit) => limit.value === "30 minutes"));
   assert.ok(SANDBOX_LIMITS.some((limit) => limit.value.includes("4 GB")));
@@ -459,6 +461,28 @@ test("marketing copy matches the live limits and the seven-step loop", () => {
   assert.ok(spendLimit?.value.includes(`${TURN_MAX_MODEL_CALLS} model calls`));
   assert.ok(spendLimit?.detail.includes(`${TURN_MAX_LOOP_STEPS} loop steps`));
   assert.ok(spendLimit?.detail.includes(`${MAX_FIX_LOOPS} fix loops`));
+});
+
+test("landing page copy ships the blueprint sections without free beta claims", () => {
+  assert.equal(HERO.title, "Say what you want. Toby builds it, runs it, tests it.");
+  assert.equal(HERO.primaryCta, "Start a task");
+  assert.equal(HERO.secondaryCta, "Check a proof receipt");
+  assert.deepEqual(AUDIENCE_CARDS.map((card) => card.title), ["Founders", "Repo owners", "Agencies"]);
+  assert.equal(RECEIPT_PROMISES.length, 3);
+  assert.ok(REPO_MODE_EXAMPLE.includes("@tobythecoder"));
+  assert.ok(REPO_MODE_RULES.includes("Main is never pushed."));
+  assert.equal(CLOSING.primaryCta, "Create a free account");
+
+  const cost = FAQ_ITEMS.find((item) => item.question === "What does it cost right now?");
+  assert.ok(cost?.answer.includes("$19") && cost.answer.includes("$190"));
+  assert.ok(cost?.answer.includes("$49") && cost.answer.includes("$490"));
+  assert.ok(cost?.answer.includes("$149") && cost.answer.includes("$1,490"));
+  const done = FAQ_ITEMS.find((item) => item.question === "When is a task called done?");
+  assert.match(done?.answer ?? "", /tests in that run pass/);
+  assert.match(done?.answer ?? "", /Needs Attention/);
+
+  const copy = JSON.stringify({ AUDIENCE_CARDS, CLOSING, EDGE_ITEMS, FAQ_ITEMS, HERO, LOOP_STEPS, RECEIPT_PROMISES, REPO_MODE_RULES, SANDBOX_LIMITS });
+  assert.doesNotMatch(copy, /free beta|billing opens|10 messages per day|per-day message/i);
 });
 
 test("migrations define the new tables, owner-scoped repos and RLS for server tables", () => {
