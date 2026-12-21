@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/app/_components/auth-form";
 import { AuthShell } from "@/app/_components/auth-shell";
-import { auth, isGoogleAuthEnabled } from "@/lib/auth";
+import { isGoogleAuthEnabled } from "@/lib/auth";
+import { getServerSession } from "@/lib/server-session";
 
 export const metadata: Metadata = {
   title: "Sign in",
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 };
 
 export default async function LoginPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getServerSession();
   if (session) redirect("/chat");
 
   return (

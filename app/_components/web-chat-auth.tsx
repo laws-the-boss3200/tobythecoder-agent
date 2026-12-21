@@ -2,7 +2,7 @@
 
 import { FolderOpenIcon, LogOutIcon, MailIcon, PlugIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -25,6 +25,24 @@ export function AccountControl({
   const [imageFailed, setImageFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const initials = getInitials(name, email);
+
+  // Server Components cannot set cookies, so the browser-side session call is
+  // what renews the session cookie once the session is old enough to refresh.
+  useEffect(() => {
+    const refresh = () => {
+      void authClient.getSession().catch(() => undefined);
+    };
+    refresh();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(refresh, 15 * 60 * 1000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
+  }, []);
 
   async function signOut() {
     setPending(true);

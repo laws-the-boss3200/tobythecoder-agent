@@ -1,7 +1,6 @@
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AuthenticatedAgentChat } from "@/app/_components/authenticated-agent-chat";
-import { auth } from "@/lib/auth";
+import { getServerSession } from "@/lib/server-session";
 import { getChatSessionOwner } from "@/lib/db";
 
 export default async function SessionPage({
@@ -13,7 +12,7 @@ export default async function SessionPage({
 
   // A saved session belongs to one account. Someone else's session id cannot be
   // opened, even if they guess it; eve still enforces its own session access.
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getServerSession();
   if (session) {
     try {
       const owner = await getChatSessionOwner(sessionId);

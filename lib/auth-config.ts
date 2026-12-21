@@ -1,5 +1,9 @@
 import { betterAuth } from "better-auth";
+import { nextCookies } from "better-auth/next-js";
 import type { Pool } from "pg";
+
+/** The session cache is short so a stale copy is replaced from the database often. */
+const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = 5 * 60;
 
 export type GoogleCredentials = {
   readonly clientId: string;
@@ -59,8 +63,7 @@ export function createAuth(settings: AuthSettings) {
       disableSessionRefresh: false,
       cookieCache: {
         enabled: true,
-        maxAge: settings.sessionMaxAgeSeconds,
-        refreshCache: true,
+        maxAge: SESSION_COOKIE_CACHE_MAX_AGE_SECONDS,
         strategy: "jwe",
       },
     },
@@ -82,5 +85,7 @@ export function createAuth(settings: AuthSettings) {
       },
     },
     socialProviders: settings.google ? { google: settings.google } : {},
+    // Last, so cookie writes made by any auth call reach the Next.js response.
+    plugins: [nextCookies()],
   });
 }

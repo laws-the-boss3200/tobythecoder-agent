@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { unauthorized } from "next/navigation";
 import { ConnectionsManager } from "@/app/_components/connections-manager";
 import { ElectrifiedBackground } from "@/app/_components/electrified-background";
 import { SiteFooter, SiteHeader } from "@/app/_components/site-chrome";
-import { auth } from "@/lib/auth";
+import { getServerSession } from "@/lib/server-session";
 import {
   ConnectionsNotSetUpError,
   isConnectionsDatabaseConfigured,
@@ -29,7 +28,7 @@ export default async function ConnectionsPage({
 }: {
   readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getServerSession();
   // Signed out is a 401 for this page, not a redirect: nothing here is public.
   if (!session) unauthorized();
 

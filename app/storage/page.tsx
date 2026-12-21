@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ElectrifiedBackground } from "@/app/_components/electrified-background";
 import { SiteFooter, SiteHeader } from "@/app/_components/site-chrome";
 import { StorageConnect } from "@/app/_components/storage-connect";
-import { auth } from "@/lib/auth";
+import { getServerSession } from "@/lib/server-session";
 import { isDatabaseEnabled, listConnectedReposForUser } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +18,7 @@ export default async function StoragePage() {
   const session =
     process.env.NODE_ENV === "development"
       ? { user: { email: "dev@localhost" } }
-      : await auth.api.getSession({ headers: await headers() });
+      : await getServerSession();
   if (!session) redirect("/login");
 
   const databaseReady = isDatabaseEnabled();

@@ -245,6 +245,7 @@ export function AgentChat({
   const pendingSessionTitle = useRef<string | undefined>(undefined);
   const recordedSessionIds = useRef(new Set<string>());
   const recordedTurnIds = useRef(new Set<string>());
+  const routedSessionId = useRef<string | undefined>(sessionId);
   const recordSession = (nextSessionId: string, title: string) => {
     if (!chatHistoryEnabled || recordedSessionIds.current.has(nextSessionId)) return;
     recordedSessionIds.current.add(nextSessionId);
@@ -257,14 +258,18 @@ export function AgentChat({
   };
   const replaceSessionRoute = (nextSessionId: string) => {
     if (sessionId !== undefined) return;
+    // Write the URL only when the conversation id changes, not on every streamed event.
+    if (routedSessionId.current === nextSessionId) return;
+    const path = `/s/${encodeURIComponent(nextSessionId)}`;
+    routedSessionId.current = nextSessionId;
+    if (window.location.pathname === path) return;
     // Framework routers (Next.js, TanStack Router) patch window.history; navigating
     // through them would remount this route and detach the active stream.
-    History.prototype.replaceState.call(
-      window.history,
-      window.history.state,
-      "",
-      `/s/${encodeURIComponent(nextSessionId)}`,
-    );
+    try {
+      History.prototype.replaceState.call(window.history, window.history.state, "", path);
+    } catch {
+      // A browser history rate limit must never break the live turn.
+    }
   };
   /**
    * Starts the timer the moment a task is sent. The estimate comes from the

@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ElectrifiedBackground } from "@/app/_components/electrified-background";
 import { SiteFooter, SiteHeader } from "@/app/_components/site-chrome";
 import { FREE_DAILY_MESSAGES } from "@/agent/lib/spend-limits";
-import { auth } from "@/lib/auth";
+import { getServerSession } from "@/lib/server-session";
 import { formatAttachmentBytes } from "@/lib/chat-attachment";
 import {
   getDailyChatUsage,
@@ -39,7 +38,7 @@ function formatWhen(iso: string): string {
 const cardClass = "rounded-2xl border border-white/10 bg-white/[0.04] p-5 backdrop-blur-sm";
 
 export default async function ProjectsPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getServerSession();
   if (!session) redirect("/login");
   const email = session.user.email;
 

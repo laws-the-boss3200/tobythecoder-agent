@@ -1,6 +1,5 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { getServerSession } from "@/lib/server-session";
 import { isChatHistoryEnabled } from "@/lib/chat-history";
 import { isVoiceEnabled } from "@/lib/voice";
 import { AgentChat } from "./agent-chat";
@@ -18,7 +17,7 @@ export async function AuthenticatedAgentChat({
   // The voice button is absent unless both ElevenLabs env vars are set.
   const voiceEnabled = isVoiceEnabled();
 
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getServerSession();
   if (!session) redirect("/login");
 
   return (

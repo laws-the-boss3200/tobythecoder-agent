@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { ElectrifiedBackground } from "@/app/_components/electrified-background";
 import { SiteFooter, SiteHeader } from "@/app/_components/site-chrome";
 import { ADMIN_EMAILS, isAdminEmail } from "@/lib/admin";
-import { auth } from "@/lib/auth";
+import { getServerSession } from "@/lib/server-session";
 import { formatDifference, formatSeconds } from "@/lib/build-timing";
 import {
   getAnalyticsSummary,
@@ -25,7 +24,7 @@ export default async function AdminPage() {
   const session =
     process.env.NODE_ENV === "development"
       ? { user: { email: "dev@localhost" } }
-      : await auth.api.getSession({ headers: await headers() });
+      : await getServerSession();
   const email = session?.user.email ?? null;
 
   // Rendered after the server check. The API routes behind this page answer 403
