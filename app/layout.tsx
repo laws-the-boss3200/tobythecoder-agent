@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import { AnalyticsBeacon } from "@/app/_components/analytics-beacon";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { PRICING_PLANS } from "@/lib/pricing";
 import { PRODUCT_NAME, SITE_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import "./globals.css";
@@ -21,15 +22,38 @@ const mono = Geist_Mono({
   display: "swap",
 });
 
-const SHARE_TITLE = "Toby the Coder — builds and fixes software from plain English";
+const SHARE_TITLE = "Toby the Coder — AI coding agent that tests before it calls it done";
 const SHARE_DESCRIPTION =
-  "An AI coding agent that plans, builds, runs, tests and fixes code in an isolated sandbox. New apps or existing GitHub repos. Nothing is called done until tests pass.";
+  "Say what you want. Toby builds it, runs it, tests it. It plans the work, writes the code, runs the app in a sandbox and tests it, then fixes failures before it says done. You get a preview or a pull request and a proof receipt.";
+
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  applicationCategory: "DeveloperApplication",
+  description: SHARE_DESCRIPTION,
+  name: PRODUCT_NAME,
+  offers: PRICING_PLANS.flatMap((plan) => [
+    {
+      "@type": "Offer",
+      name: `${plan.name} monthly`,
+      price: String(plan.monthlyPrice),
+      priceCurrency: "USD",
+    },
+    {
+      "@type": "Offer",
+      name: `${plan.name} yearly`,
+      price: String(plan.yearlyPrice),
+      priceCurrency: "USD",
+    },
+  ]),
+  operatingSystem: "Web",
+  url: SITE_URL,
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "Toby the Coder", template: "%s — Toby the Coder" },
-  description:
-    "Toby the Coder builds and fixes software from plain English: understand, plan, build, run, test, fix, deliver. New apps or existing GitHub repos.",
+  title: { default: SHARE_TITLE, template: "%s — Toby the Coder" },
+  description: SHARE_DESCRIPTION,
   applicationName: PRODUCT_NAME,
   authors: [{ name: "Toby the Coder", url: SITE_URL }],
   creator: "Toby the Coder",
@@ -69,6 +93,10 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
         >
           Skip to main content
         </a>
+        <script
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
+          type="application/ld+json"
+        />
         <TooltipProvider>
           <div id="main-content" tabIndex={-1}>
             {children}

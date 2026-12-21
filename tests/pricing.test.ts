@@ -60,9 +60,10 @@ test("only Studio stands out, and every button starts a task", () => {
   }
 });
 
-test("the note under the title keeps the beta promise", () => {
+test("the note under the title carries no free beta or billing-later line", () => {
   assert.equal(
     PRICING_NOTE,
-    "Free while Toby is in beta. Paid plans start when billing opens — nothing to pay today.",
+    "Three plans, monthly or yearly. Yearly billing gives 2 months free.",
   );
+  assert.doesNotMatch(PRICING_NOTE, /beta|billing opens|later/i);
 });

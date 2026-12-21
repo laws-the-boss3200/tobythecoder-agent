@@ -5,11 +5,39 @@ import { getReceiptByToken, isDatabaseEnabled } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Receipt",
-  description: "What Toby built or changed, and what was tested.",
-  robots: { follow: false, index: false },
-};
+type ReceiptPageProps = { readonly params: Promise<{ token: string }> };
+
+async function readReceipt(token: string) {
+  if (!isDatabaseEnabled()) return null;
+  try {
+    return await getReceiptByToken(token);
+  } catch {
+    return null;
+  }
+}
+
+export async function generateMetadata({ params }: ReceiptPageProps): Promise<Metadata> {
+  const { token } = await params;
+  const receipt = await readReceipt(token);
+  if (!receipt) {
+    return {
+      description: "What Toby built or changed, and what was tested.",
+      robots: { follow: false, index: false },
+      title: "Receipt",
+    };
+  }
+
+  const status = receipt.verified ? "Verified" : "Needs Attention";
+  const title = `${status} · ${receipt.passed} passed, ${receipt.failed} failed`;
+  const description = `${receipt.verified ? "Verified" : "Needs Attention"}: ${receipt.summary}`;
+  return {
+    description,
+    openGraph: { description, title: `${title} — Toby the Coder`, type: "article" },
+    robots: { follow: false, index: false },
+    title,
+    twitter: { card: "summary_large_image", description, title: `${title} — Toby the Coder` },
+  };
+}
 
 function formatDuration(seconds: number | null): string {
   if (seconds === null || seconds <= 0) return "not recorded";
@@ -26,7 +54,7 @@ function formatDate(value: string | null): string {
   });
 }
 
-export default async function ReceiptPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function ReceiptPage({ params }: ReceiptPageProps) {
   const { token } = await params;
 
   if (!isDatabaseEnabled()) {

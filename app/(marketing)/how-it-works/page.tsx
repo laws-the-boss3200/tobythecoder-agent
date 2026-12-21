@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { FREE_BETA_FLAG, LOOP_STEPS, SANDBOX_LIMITS } from "@/lib/marketing";
+import { LOOP_STEPS, SANDBOX_LIMITS } from "@/lib/marketing";
 
 export const metadata: Metadata = {
   description:
@@ -23,7 +23,6 @@ export default function HowItWorksPage() {
         Toby the Coder takes a plain-English request — a new app, a bug, a feature — and runs the same
         seven steps every time. Nothing is called done until the tests pass.
       </p>
-      <p className="mt-4 max-w-2xl text-sm leading-6 text-white">{FREE_BETA_FLAG}</p>
 
       <section aria-labelledby="steps-title" className="mt-14">
         <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="steps-title">
@@ -104,7 +103,7 @@ export default function HowItWorksPage() {
             ["Project history", "Every saved chat is listed in the Projects page for your account only."],
             ["Files", "Uploaded files can be viewed and downloaded from the chat and from Projects."],
             ["Proof receipts", "Finished turns get a plain-English receipt with the test counts from that run."],
-            ["Usage limits", `Free beta accounts get 10 messages per day, counted in UTC; the usage meter shows what is left.`],
+            ["Usage limits", "Each account has a daily message limit counted in UTC; the usage meter shows what is left."],
           ].map(([title, body]) => (
             <li className={cardClass} key={title}>
               <h3 className="text-base font-medium text-white">{title}</h3>

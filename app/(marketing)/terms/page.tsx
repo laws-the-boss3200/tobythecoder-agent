@@ -42,12 +42,11 @@ export default function TermsPage() {
         </section>
 
         <section className="flex flex-col gap-3">
-          <h2 className="text-lg font-medium text-white">Free beta and limits</h2>
+          <h2 className="text-lg font-medium text-white">Limits</h2>
           <p>
-            Toby is in free beta. Free accounts get a daily message limit, currently 10 messages per
-            day counted in UTC. Paid plans shown on the pricing page are not on sale yet, no card is
-            collected, and no plan is charged today. Sandboxes also have time, CPU, memory, network and
-            spend limits. We may change limits to keep the service usable for everyone.
+            Each account has a daily message limit counted in UTC. Sandboxes also have time, CPU,
+            memory, network and spend limits. We may change limits to keep the service usable for
+            everyone.
           </p>
         </section>
 

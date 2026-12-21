@@ -1,6 +1,5 @@
 /** Shared copy for the landing page and the dedicated marketing pages. */
 import {
-  FREE_DAILY_MESSAGES,
   MAX_FIX_LOOPS,
   TURN_MAX_LOOP_STEPS,
   TURN_MAX_MODEL_CALLS,
@@ -9,73 +8,114 @@ import {
 export const NAV_LINKS = [
   { href: "/how-it-works", label: "How it works" },
   { href: "/repo-mode", label: "Repo mode" },
+  { href: "/#receipts", label: "Proof receipts" },
   { href: "/pricing", label: "Pricing" },
   { href: "/projects", label: "Projects" },
+] as const;
+
+export const HERO = {
+  eyebrow: "AI coding agent",
+  title: "Say what you want. Toby builds it, runs it, tests it.",
+  body: "Toby the Coder takes a plain-English result, plans it, writes the code, runs the app in a sandbox and tests it. If a test fails, Toby reads the error and fixes it before it says done. You get a pull request or a preview and a receipt that proves what ran.",
+  primaryCta: "Start a task",
+  secondaryCta: "Check a proof receipt",
+} as const;
+
+export const RECEIPT_STRIP_NOTE = "Verified means the tests passed in that run." as const;
+
+export const AUDIENCE_CARDS = [
+  {
+    title: "Founders",
+    body: "Turn a sentence into a working app or a fixed bug, without a sprint meeting.",
+  },
+  {
+    title: "Repo owners",
+    body: "Mention @tobythecoder in an issue and get a pull request with tests run before and after.",
+  },
+  {
+    title: "Agencies",
+    body: "Clear client work at volume, with a receipt for every ticket.",
+  },
 ] as const;
 
 export const LOOP_STEPS = [
   {
     number: "01",
     title: "Understand",
-    body: "Toby restates the request in one or two sentences. If it is unclear it asks up to three questions, then moves.",
+    body: "Toby restates the request in one or two sentences. Asks up to three questions when it is unclear, then moves.",
   },
   {
     number: "02",
     title: "Plan",
-    body: "A numbered plan with a one-line success check for every step, on screen while the work runs.",
+    body: "A numbered plan with a one-line success check per step, on screen while the work runs.",
   },
   {
     number: "03",
     title: "Build",
-    body: "Code is written in small steps and saved as it goes. Files that do not need to change are left alone.",
+    body: "Small steps, saved as it goes. Files that do not need to change are left alone.",
   },
   {
     number: "04",
     title: "Run",
-    body: "The project is installed, built and started in an isolated sandbox, never on your machine.",
+    body: "Installs, builds and starts the app in an isolated sandbox, never on your machine.",
   },
   {
     number: "05",
     title: "Test",
-    body: "The project's own tests run, new tests cover what was added, and the app gets used the way a real user would.",
+    body: "Runs the project's tests, adds tests for what was added, uses the app like a real user.",
   },
   {
     number: "06",
     title: "Fix",
-    body: "A failure is read, the cause is fixed, the check reruns. Eight loops max, then Toby stops and says exactly what is stuck.",
+    body: "Reads the failure, fixes the cause, reruns the check. Eight loops max, then stops and says what is stuck.",
   },
   {
     number: "07",
     title: "Deliver",
-    body: "New builds hand back a preview and the file tree. Repo work hands back a pull request and a summary of what changed.",
+    body: "A preview and file tree for new builds, a pull request and change summary for repo work.",
+  },
+] as const;
+
+export const RECEIPT_PROMISES = [
+  {
+    title: "Readable by a non-coder",
+    body: "Plain words, no raw logs on top. The ask, the plan, what changed and what ran.",
+  },
+  {
+    title: "Counts come from the test run",
+    body: "Toby reads the pass and fail totals from the command output. No test run means no Verified badge.",
+  },
+  {
+    title: "Shareable",
+    body: "Send it to a client, a teammate or a reviewer. Anyone holding the link can check it.",
   },
 ] as const;
 
 export const EDGE_ITEMS = [
   {
     status: "Rule",
-    title: "Toby Never Ships Broken",
-    body: "No success message unless the tests passed in that run. Anything stuck is reported as stuck, with what Toby tried and what it recommends.",
+    title: "Tested or it is not done",
+    body: "No success message unless the tests passed in that run. Stuck work is reported as stuck, with what was tried.",
   },
   {
     status: "Live",
     title: "Live Build Theater",
-    body: "The workspace streams the plan, the files, the test runs and the errors as they happen, with one calm line on what Toby is doing and why.",
+    body: "Watch the plan, the files, the test runs and the errors stream as they happen, with one calm line on what Toby is doing.",
   },
   {
     status: "Live",
     title: "The Big Boss Voice",
-    body: "Short sentences, zero corporate fluff. If a request is a bad idea, Toby says so and offers the better move before writing a line.",
+    body: "Short sentences, zero fluff. Bad idea? Toby says so and offers the better move before writing a line.",
   },
   {
     status: "Live",
-    title: "Proof Receipts",
-    body: "A plain-English page for every finished task: what changed, the test totals from that run, and a shareable link. No test run means no Verified badge.",
+    title: "Proof receipts",
+    body: "A shareable page for every finished task, with test totals from that run.",
   },
   {
     status: "Next",
-    title: "Toby Remembers Your Project",
-    body: "Per-repo memory of the stack, the conventions, past decisions and the things you said never to touch, read before every task.",
+    title: "Project memory",
+    body: "Per-repo memory of stack, conventions, past decisions and things never to touch.",
   },
 ] as const;
 
@@ -102,11 +142,20 @@ export const REPO_MODE_STEPS = [
   },
 ] as const;
 
-/** What the free beta includes right now. Kept in step with FREE_DAILY_MESSAGES by a test. */
-export const BETA_DAILY_MESSAGES = 10;
+export const REPO_MODE_EXAMPLE = `@tobythecoder add CSV export to the invoices page`;
 
-export const FREE_BETA_FLAG = `Free beta is live: ${BETA_DAILY_MESSAGES} messages per day per account, counted in UTC. Paid plans are shown for when billing opens. No card is collected today.`;
-export const BETA_DAILY_FLAG = `Free beta: ${BETA_DAILY_MESSAGES} messages per day`;
+export const REPO_MODE_RULES = [
+  "Main is never pushed.",
+  "Force pushes are refused.",
+  "Merging is left to you.",
+] as const;
+
+export const CLOSING = {
+  title: "Describe it. Toby builds it, runs it and tests it.",
+  body: "Start with one sentence, or point Toby at a GitHub issue. The receipt is yours to check.",
+  primaryCta: "Create a free account",
+  secondaryCta: "Open the workspace",
+} as const;
 
 export const SANDBOX_LIMITS = [
   {
@@ -126,8 +175,8 @@ export const SANDBOX_LIMITS = [
   },
   {
     label: "Spend",
-    value: `${TURN_MAX_MODEL_CALLS} model calls · ${FREE_DAILY_MESSAGES} messages/day`,
-    detail: `A turn is capped at ${TURN_MAX_LOOP_STEPS} loop steps (up to ${MAX_FIX_LOOPS} fix loops) and ${TURN_MAX_MODEL_CALLS} model calls. Free beta accounts get ${FREE_DAILY_MESSAGES} messages per day.`
+    value: `${TURN_MAX_MODEL_CALLS} model calls`,
+    detail: `A turn is capped at ${TURN_MAX_LOOP_STEPS} loop steps (up to ${MAX_FIX_LOOPS} fix loops) and ${TURN_MAX_MODEL_CALLS} model calls.`,
   },
   {
     label: "Secrets and data",
@@ -150,7 +199,7 @@ export const FAQ_ITEMS = [
   {
     question: "When is a task called done?",
     answer:
-      "Only when the tests in that run pass. If no test ran, or any test failed, the result is marked Needs Attention, not Verified. The proof receipt reads its counts from the test command output.",
+      "When the tests in that run pass. No test run, or a failed test, gives Needs Attention, with the failing check named.",
   },
   {
     question: "Does repo mode push to main?",
@@ -165,7 +214,7 @@ export const FAQ_ITEMS = [
   {
     question: "What does it cost right now?",
     answer:
-      `Toby is in free beta with ${BETA_DAILY_MESSAGES} messages per day per account. Solo, Studio and Agency plans are listed for when billing opens. No payment is collected today.`,
+      "Solo is $19 a month or $190 a year, Studio is $49 a month or $490 a year, and Agency is $149 a month or $1,490 a year. Yearly billing gives 2 months free. Each plan starts from the workspace.",
   },
   {
     question: "Can I stop a run?",

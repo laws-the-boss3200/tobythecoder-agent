@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { FREE_BETA_FLAG, REPO_MODE_STEPS } from "@/lib/marketing";
+import { REPO_MODE_STEPS } from "@/lib/marketing";
 
 export const metadata: Metadata = {
   description:
@@ -23,7 +23,6 @@ export default function RepoModePage() {
         Mention Toby on a GitHub issue or pull request. Toby maps the repo, makes the change on a new
         branch, runs the project&apos;s tests, and opens a pull request for you to review.
       </p>
-      <p className="mt-4 max-w-2xl text-sm leading-6 text-white">{FREE_BETA_FLAG}</p>
 
       <section aria-labelledby="flow-title" className="mt-14">
         <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl" id="flow-title">
