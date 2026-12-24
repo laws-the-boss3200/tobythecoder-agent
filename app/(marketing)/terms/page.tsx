@@ -4,7 +4,10 @@ import { CONTACT_EMAIL } from "@/app/_components/site-chrome";
 export const metadata: Metadata = {
   title: "Terms",
   description: "The terms that apply when you use Toby the Coder.",
+  alternates: { canonical: "/terms" },
 };
+
+export const revalidate = 3600;
 
 const UPDATED = "December 17, 2026";
 

@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   description:
     "Request a password reset link for your Toby the Coder account, or contact support if email reset is not available.",
   title: "Forgot password",
+  alternates: { canonical: "/forgot-password" },
 };
 
 export const dynamic = "force-dynamic";

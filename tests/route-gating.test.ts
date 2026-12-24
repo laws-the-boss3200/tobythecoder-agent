@@ -251,14 +251,55 @@ test("signed-out admin overview is forbidden and bad analytics input is refused"
   assert.match(body.error ?? "", /Unknown page/);
 });
 
-test("share image and sitemap advertise the new pages", async () => {
+test("share image and sitemap advertise only real public pages", async () => {
   const sitemap = await fetch(`${baseUrl}/sitemap.xml`);
   assert.equal(sitemap.status, 200);
   const xml = await sitemap.text();
-  for (const pathname of ["/how-it-works", "/repo-mode", "/pricing", "/contact", "/forgot-password"]) {
+  for (const pathname of ["/", "/how-it-works", "/repo-mode", "/pricing", "/contact", "/privacy", "/terms"]) {
     assert.ok(xml.includes(`https://www.tobythecoder.space${pathname}<`), `sitemap has ${pathname}`);
+  }
+  for (const pathname of ["/login", "/signup", "/forgot-password", "/chat", "/projects"]) {
+    assert.ok(!xml.includes(`https://www.tobythecoder.space${pathname}<`), `sitemap must not list ${pathname}`);
   }
   const share = await fetch(`${baseUrl}/opengraph-image`);
   assert.equal(share.status, 200);
   assert.match(share.headers.get("content-type") ?? "", /image\/png/);
+});
+
+test("public pages carry canonical tags, security headers and public cache headers", async () => {
+  const canonicals: Array<[string, string]> = [
+    ["/", "https://www.tobythecoder.space"],
+    ["/how-it-works", "https://www.tobythecoder.space/how-it-works"],
+    ["/repo-mode", "https://www.tobythecoder.space/repo-mode"],
+    ["/pricing", "https://www.tobythecoder.space/pricing"],
+    ["/contact", "https://www.tobythecoder.space/contact"],
+    ["/privacy", "https://www.tobythecoder.space/privacy"],
+    ["/terms", "https://www.tobythecoder.space/terms"],
+    ["/login", "https://www.tobythecoder.space/login"],
+    ["/signup", "https://www.tobythecoder.space/signup"],
+    ["/forgot-password", "https://www.tobythecoder.space/forgot-password"],
+  ];
+  for (const [pathname, expected] of canonicals) {
+    const response = await fetch(`${baseUrl}${pathname}`);
+    const html = await response.text();
+    assert.ok(
+      html.includes(`<link rel="canonical" href="${expected}"/>`) ||
+        html.includes(`<link rel="canonical" href="${expected}" />`),
+      `${pathname} must carry canonical ${expected}`,
+    );
+    const csp = response.headers.get("content-security-policy") ?? "";
+    assert.match(csp, /default-src 'self'/);
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.equal(response.headers.get("x-frame-options"), "DENY", `${pathname} X-Frame-Options`);
+  }
+
+  const home = await fetch(`${baseUrl}/`);
+  const homeCache = home.headers.get("cache-control") ?? "";
+  assert.doesNotMatch(homeCache, /private|no-store/, "homepage must not be private");
+  assert.match(homeCache, /s-maxage=300/, "homepage must carry the 300s revalidate");
+  assert.ok(!(await home.text()).includes("No public verified receipt is on record yet"));
+
+  const chat = await fetch(`${baseUrl}/chat`, { redirect: "manual" });
+  assert.equal(chat.status, 307);
+  assert.match(chat.headers.get("cache-control") ?? "", /private|no-store/);
 });

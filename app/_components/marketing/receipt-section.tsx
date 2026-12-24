@@ -8,7 +8,7 @@ const cardClass =
 /**
  * The proof receipts section: three promises and the public sample receipt.
  * With no verified receipt in the store, no counts are shown and no badge is
- * claimed; the section says so plainly.
+ * claimed; the receipt card stays hidden until a real one exists.
  */
 export function ReceiptSection({ receipt }: { readonly receipt: Receipt | null }) {
   return (
@@ -25,7 +25,7 @@ export function ReceiptSection({ receipt }: { readonly receipt: Receipt | null }
         run and a shareable link. No test run means no Verified badge. A partial or stuck result is
         labelled Needs Attention and says exactly what was tried. {RECEIPT_STRIP_NOTE}
       </p>
-      <div className="mt-8 grid gap-4 lg:grid-cols-[1fr_1.15fr] lg:items-start">
+      <div className={`mt-8 grid gap-4 lg:items-start ${receipt ? "lg:grid-cols-[1fr_1.15fr]" : ""}`}>
         <ul className="grid gap-4">
           {RECEIPT_PROMISES.map((promise) => (
             <li className={cardClass} key={promise.title}>
@@ -36,12 +36,7 @@ export function ReceiptSection({ receipt }: { readonly receipt: Receipt | null }
         </ul>
         {receipt ? (
           <ReceiptCard href={`/receipts/${encodeURIComponent(receipt.shareToken)}`} receipt={receipt} />
-        ) : (
-          <p className="rounded-2xl border border-white/15 bg-white/[0.04] p-5 text-sm leading-6 text-white sm:p-6">
-            No public verified receipt is on record yet. When a task passes its tests, its receipt
-            appears on a public page you can check.
-          </p>
-        )}
+        ) : null}
       </div>
     </section>
   );

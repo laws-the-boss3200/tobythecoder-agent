@@ -7,7 +7,10 @@ export const metadata: Metadata = {
   description:
     "Ask a question, report a problem, or request account help from the Toby the Coder team.",
   title: "Contact",
+  alternates: { canonical: "/contact" },
 };
+
+export const revalidate = 3600;
 
 export default function ContactPage() {
   return (
@@ -17,8 +20,9 @@ export default function ContactPage() {
         Talk to a person
       </h1>
       <p className="mt-4 max-w-2xl text-sm leading-7 text-white sm:text-base">
-        Questions about Toby, a bug to report, or trouble signing in? Send a message. It is saved in
-        the founder&apos;s inbox, and when email delivery is enabled a notification goes out at once.
+        Questions about Toby, a bug to report, or trouble signing in? Send a message. It is saved for
+        the founder to read. Email notification is not set up on this deployment yet, so a reply by
+        email can take longer.
       </p>
 
       <div className="mt-10 rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-7">
