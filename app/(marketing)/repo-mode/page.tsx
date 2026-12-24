@@ -7,7 +7,10 @@ export const metadata: Metadata = {
   description:
     "Repo mode works on your existing GitHub repository: a new branch, tests before and after, and a pull request. It never pushes to main.",
   title: "Repo mode",
+  alternates: { canonical: "/repo-mode" },
 };
+
+export const revalidate = 3600;
 
 const cardClass =
   "flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm";

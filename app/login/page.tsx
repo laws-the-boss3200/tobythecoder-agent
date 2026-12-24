@@ -8,6 +8,7 @@ import { getServerSession } from "@/lib/server-session";
 export const metadata: Metadata = {
   title: "Sign in",
   description: "Sign in to Toby the Coder with your email and password or with Google.",
+  alternates: { canonical: "/login" },
 };
 
 export default async function LoginPage() {

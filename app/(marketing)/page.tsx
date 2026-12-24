@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { AudienceRow } from "@/app/_components/marketing/audience-row";
 import { EdgeCards } from "@/app/_components/marketing/edge-cards";
@@ -12,9 +13,13 @@ import { getNewestVerifiedReceipt, type Receipt } from "@/lib/db";
 import { CLOSING, FAQ_ITEMS, HERO, RECEIPT_STRIP_NOTE } from "@/lib/marketing";
 import { PRICING_NOTE, PRICING_PLANS } from "@/lib/pricing";
 
-// The sample receipt is read from the store on each request, so the strip can
-// never show a receipt that is no longer there.
-export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
+
+// Cached as ISR so repeat visitors get the edge copy. The recheck refreshes the
+// public verified receipt when one exists; no session or personal data is read.
+export const revalidate = 300;
 
 async function loadSampleReceipt(): Promise<Receipt | null> {
   try {
@@ -80,16 +85,11 @@ export default async function LandingPage() {
             How receipts work
           </Link>
         </div>
-        <div className="mt-6">
-          {receipt ? (
+        {receipt ? (
+          <div className="mt-6">
             <ReceiptCard href={receiptHref} receipt={receipt} />
-          ) : (
-            <p className="rounded-2xl border border-white/15 bg-white/[0.04] p-5 text-sm leading-6 text-white sm:p-6">
-              No public verified receipt is on record yet. When a task passes its tests, its receipt
-              appears on a public page you can check.
-            </p>
-          )}
-        </div>
+          </div>
+        ) : null}
       </section>
 
       <AudienceRow />

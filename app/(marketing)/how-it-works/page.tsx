@@ -7,7 +7,10 @@ export const metadata: Metadata = {
   description:
     "How Toby the Coder works: seven steps from plain English to tested code, at most eight fix loops, and an isolated sandbox with time, memory, network and spend limits.",
   title: "How it works",
+  alternates: { canonical: "/how-it-works" },
 };
+
+export const revalidate = 3600;
 
 const cardClass =
   "flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-6 backdrop-blur-sm";

@@ -4,7 +4,10 @@ import { CONTACT_EMAIL } from "@/app/_components/site-chrome";
 export const metadata: Metadata = {
   title: "Privacy",
   description: "What Toby the Coder collects, why, and how to have it removed.",
+  alternates: { canonical: "/privacy" },
 };
+
+export const revalidate = 3600;
 
 const UPDATED = "December 17, 2026";
 

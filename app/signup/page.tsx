@@ -8,6 +8,7 @@ import { getServerSession } from "@/lib/server-session";
 export const metadata: Metadata = {
   title: "Create account",
   description: "Create a Toby the Coder account with your email and password or with Google.",
+  alternates: { canonical: "/signup" },
 };
 
 export default async function SignupPage() {

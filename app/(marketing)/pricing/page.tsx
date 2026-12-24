@@ -9,7 +9,10 @@ export const metadata: Metadata = {
   description:
     "Toby the Coder pricing: Solo $19 a month or $190 a year, Studio $49 a month or $490 a year, Agency $149 a month or $1,490 a year. Yearly billing gives 2 months free.",
   title: "Pricing",
+  alternates: { canonical: "/pricing" },
 };
+
+export const revalidate = 3600;
 
 const included = [
   "The full seven-step loop with at most eight fix loops",
